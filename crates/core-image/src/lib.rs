@@ -6,6 +6,7 @@ pub mod curves;
 pub mod display_preview;
 pub mod error;
 pub mod exif;
+pub mod filters;
 pub mod formats;
 pub mod geometry;
 pub mod heif;
@@ -24,7 +25,7 @@ pub use io::{
 };
 pub use ops::{
     AdjustmentParams, HistogramData, apply_adjustments, apply_adjustments_rgba,
-    apply_fine_tune_raw, apply_white_balance_raw,
+    apply_adjustments_rgba_cached, apply_fine_tune_raw, apply_white_balance_raw,
 };
 
 /// 取得 core-image 模組版本

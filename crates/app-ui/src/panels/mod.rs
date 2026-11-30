@@ -341,7 +341,13 @@ impl MenuBar {
                             triggered_action = Some(MenuAction::ImportPreset);
                             ui.close_menu();
                         }
-                        if ui.button("匯出調色預設集…").clicked() {
+                        if ui
+                            .button("匯出調色預設集…")
+                            .on_hover_text(
+                                "只保存白平衡、細部調整與色調曲線；不含快速修復與熱門風格",
+                            )
+                            .clicked()
+                        {
                             triggered_action = Some(MenuAction::ExportPreset);
                             ui.close_menu();
                         }
@@ -487,6 +493,7 @@ impl AboutDialog {
 }
 
 pub mod curve_editor;
+pub mod filter_panel;
 pub mod status_bar;
 pub use status_bar::{DocumentStatus, StatusBar, StatusBarState, ZoomAction};
 
@@ -511,6 +518,10 @@ pub struct AdjustmentPanelState<'a> {
     pub is_computing: bool,
     pub histogram_data: Option<&'a core_image::HistogramData>,
     pub histogram_mode: &'a mut HistogramMode,
+    /// 強度滑桿保留值（未選風格時仍保留）。
+    pub style_strength: &'a mut u8,
+    /// 與目前底圖相符的風格縮圖（依 `StyleId::ALL` 順序）；尚未產生時為 `None`。
+    pub style_thumbnails: Option<&'a [egui::TextureHandle]>,
 }
 
 /// 側邊微調面板容器
@@ -566,6 +577,17 @@ impl AdjustmentPanel {
             .show(ui, |ui| {
                 // 即時分佈直方圖
                 HistogramWidget::show(ui, state.histogram_data, state.histogram_mode);
+                ui.add_space(8.0);
+                ui.separator();
+                ui.add_space(8.0);
+
+                // 快速修復、熱門風格與強度
+                changed |= filter_panel::show(
+                    ui,
+                    state.params,
+                    state.style_strength,
+                    state.style_thumbnails,
+                );
                 ui.add_space(8.0);
                 ui.separator();
                 ui.add_space(8.0);

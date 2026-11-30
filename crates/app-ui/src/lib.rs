@@ -22,6 +22,7 @@ mod read_only_save_tests;
 pub mod recent;
 pub mod slideshow;
 pub mod startup;
+pub mod style_thumbnails;
 pub mod theme;
 pub mod thumbnail_loader;
 

@@ -18,6 +18,10 @@ pub struct AdjustmentParams {
     pub saturation: f32,
     /// RGB 總曲線與各通道曲線，於既有微調之後套用。
     pub curves: crate::curves::CurveSet,
+    /// 快速修復（自動增強、自動對比、自動白平衡、清晰度），互斥規則見 `QuickFixFlags::toggled`。
+    pub quick_fix: crate::filters::QuickFixFlags,
+    /// 熱門風格與強度；`None` 或強度 0 代表不套用。
+    pub style: Option<crate::filters::StyleSelection>,
 }
 
 impl Default for AdjustmentParams {
@@ -29,6 +33,8 @@ impl Default for AdjustmentParams {
             contrast: 1.0,
             saturation: 1.0,
             curves: Default::default(),
+            quick_fix: Default::default(),
+            style: None,
         }
     }
 }
@@ -42,6 +48,118 @@ impl AdjustmentParams {
             && (self.brightness - 1.0).abs() < 1e-4
             && (self.contrast - 1.0).abs() < 1e-4
             && (self.saturation - 1.0).abs() < 1e-4
+            && !self.has_filters()
+    }
+
+    /// 是否啟用任一快速修復或強度大於 0 的熱門風格。
+    pub fn has_filters(&self) -> bool {
+        !self.quick_fix.is_none() || self.style.is_some_and(|style| style.is_active())
+    }
+}
+
+/// 依色溫與色調計算 R、G、B 乘數（白平衡公式唯一來源，融合核心共用）。
+pub(crate) fn white_balance_multipliers(temp: i32, tint: i32) -> [f32; 3] {
+    let temp_factor = temp as f32 / 100.0;
+    let tint_factor = tint as f32 / 100.0;
+
+    let (r_temp_mult, b_temp_mult) = if temp_factor > 0.0 {
+        (1.0 + temp_factor * 0.8, 1.0 - temp_factor * 0.5)
+    } else {
+        (1.0 + temp_factor * 0.5, 1.0 - temp_factor * 0.8)
+    };
+
+    let g_tint_mult = 1.0 + tint_factor * 0.6;
+    let rb_tint_mult = 1.0 - tint_factor * 0.1;
+
+    [
+        r_temp_mult * rb_tint_mult,
+        g_tint_mult,
+        b_temp_mult * rb_tint_mult,
+    ]
+}
+
+/// 對單一像素套用白平衡乘數；輸出以 `as u8` 截斷（0.9.1 既有量化語意）。
+#[inline]
+pub(crate) fn white_balance_pixel(pixel: &mut [u8], mult: [f32; 3]) {
+    for (value, factor) in pixel[..3].iter_mut().zip(mult) {
+        *value = (*value as f32 * factor).clamp(0.0, 255.0) as u8;
+    }
+}
+
+/// 細部調整因子（亮度、對比、飽和度；1.0 代表不變）。
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct FineTune {
+    pub brightness: f32,
+    pub contrast: f32,
+    pub saturation: f32,
+}
+
+impl FineTune {
+    pub(crate) fn is_identity(&self) -> bool {
+        (self.brightness - 1.0).abs() < 1e-4
+            && (self.contrast - 1.0).abs() < 1e-4
+            && (self.saturation - 1.0).abs() < 1e-4
+    }
+
+    pub(crate) fn needs_contrast(&self) -> bool {
+        (self.contrast - 1.0).abs() >= 1e-4
+    }
+
+    /// 對比基準點：套用亮度後的平均 BT.601 亮度（`f64` 累加）；不需對比時為 127.5。
+    pub(crate) fn mean_luma(&self, bytes: &[u8], channels: usize, width: u32, height: u32) -> f32 {
+        if !self.needs_contrast() {
+            return 127.5;
+        }
+        let total_pixels = (width as f64) * (height as f64);
+        if total_pixels <= 0.0 {
+            return 127.5;
+        }
+        let brightness = self.brightness as f64;
+        let total_l: f64 = bytes
+            .par_chunks_exact(channels)
+            .map(|p| {
+                let r = p[0] as f64 * brightness;
+                let g = p[1] as f64 * brightness;
+                let b = p[2] as f64 * brightness;
+                0.299 * r + 0.587 * g + 0.114 * b
+            })
+            .sum();
+        (total_l / total_pixels) as f32
+    }
+
+    /// 對單一像素套用亮度、對比、飽和度；輸出以 `as u8` 截斷（0.9.1 既有量化語意）。
+    #[inline]
+    pub(crate) fn apply_pixel(&self, pixel: &mut [u8], mean_l_val: f32) {
+        let mut r = pixel[0] as f32;
+        let mut g = pixel[1] as f32;
+        let mut b = pixel[2] as f32;
+
+        // 1. 亮度 (Brightness)
+        if (self.brightness - 1.0).abs() >= 1e-4 {
+            r *= self.brightness;
+            g *= self.brightness;
+            b *= self.brightness;
+        }
+
+        // 2. 對比度 (Contrast)
+        if self.needs_contrast() {
+            r = mean_l_val + (r - mean_l_val) * self.contrast;
+            g = mean_l_val + (g - mean_l_val) * self.contrast;
+            b = mean_l_val + (b - mean_l_val) * self.contrast;
+        }
+
+        // 3. 飽和度 (Saturation)
+        if (self.saturation - 1.0).abs() >= 1e-4 {
+            let l = 0.299 * r + 0.587 * g + 0.114 * b;
+            r = l + (r - l) * self.saturation;
+            g = l + (g - l) * self.saturation;
+            b = l + (b - l) * self.saturation;
+        }
+
+        // 夾持並轉回 u8
+        pixel[0] = r.clamp(0.0, 255.0) as u8;
+        pixel[1] = g.clamp(0.0, 255.0) as u8;
+        pixel[2] = b.clamp(0.0, 255.0) as u8;
     }
 }
 
@@ -61,32 +179,11 @@ pub fn apply_white_balance_raw(
         return result;
     }
 
-    let temp_factor = temp as f32 / 100.0;
-    let tint_factor = tint as f32 / 100.0;
-
-    let (r_temp_mult, b_temp_mult) = if temp_factor > 0.0 {
-        (1.0 + temp_factor * 0.8, 1.0 - temp_factor * 0.5)
-    } else {
-        (1.0 + temp_factor * 0.5, 1.0 - temp_factor * 0.8)
-    };
-
-    let g_tint_mult = 1.0 + tint_factor * 0.6;
-    let rb_tint_mult = 1.0 - tint_factor * 0.1;
-
-    let r_mult = r_temp_mult * rb_tint_mult;
-    let g_mult = g_tint_mult;
-    let b_mult = b_temp_mult * rb_tint_mult;
-
+    let mult = white_balance_multipliers(temp, tint);
     // Rayon 平行處理每個像素
-    result.par_chunks_exact_mut(channels).for_each(|pixel| {
-        let r = (pixel[0] as f32 * r_mult).clamp(0.0, 255.0) as u8;
-        let g = (pixel[1] as f32 * g_mult).clamp(0.0, 255.0) as u8;
-        let b = (pixel[2] as f32 * b_mult).clamp(0.0, 255.0) as u8;
-
-        pixel[0] = r;
-        pixel[1] = g;
-        pixel[2] = b;
-    });
+    result
+        .par_chunks_exact_mut(channels)
+        .for_each(|pixel| white_balance_pixel(pixel, mult));
 
     result
 }
@@ -104,97 +201,59 @@ pub fn apply_fine_tune_raw(
     saturation: f32,
 ) -> Vec<u8> {
     let mut result = image_bytes.to_vec();
+    let fine = FineTune {
+        brightness,
+        contrast,
+        saturation,
+    };
 
     // 若所有因子皆在 1e-4 內無變更，直接返回
-    if (brightness - 1.0).abs() < 1e-4
-        && (contrast - 1.0).abs() < 1e-4
-        && (saturation - 1.0).abs() < 1e-4
-    {
+    if fine.is_identity() {
         return result;
     }
 
-    // 計算平均亮度 (L) 作為對比度的基準點
-    // 使用 BT.601 權重：L = 0.299*R + 0.587*G + 0.114*B
-    let mut mean_l_val = 127.5f32;
-    if (contrast - 1.0).abs() >= 1e-4 {
-        let total_pixels = (width as f64) * (height as f64);
-        if total_pixels > 0.0 {
-            let total_l: f64 = image_bytes
-                .par_chunks_exact(channels)
-                .map(|p| {
-                    let r = p[0] as f64 * brightness as f64;
-                    let g = p[1] as f64 * brightness as f64;
-                    let b = p[2] as f64 * brightness as f64;
-                    0.299 * r + 0.587 * g + 0.114 * b
-                })
-                .sum();
-            mean_l_val = (total_l / total_pixels) as f32;
-        }
-    }
+    // 計算平均亮度 (L) 作為對比度的基準點（BT.601 權重）
+    let mean_l_val = fine.mean_luma(image_bytes, channels, width, height);
 
     // Rayon 平行處理每個像素
-    result.par_chunks_exact_mut(channels).for_each(|pixel| {
-        let mut r = pixel[0] as f32;
-        let mut g = pixel[1] as f32;
-        let mut b = pixel[2] as f32;
-
-        // 1. 亮度 (Brightness)
-        if (brightness - 1.0).abs() >= 1e-4 {
-            r *= brightness;
-            g *= brightness;
-            b *= brightness;
-        }
-
-        // 2. 對比度 (Contrast)
-        if (contrast - 1.0).abs() >= 1e-4 {
-            r = mean_l_val + (r - mean_l_val) * contrast;
-            g = mean_l_val + (g - mean_l_val) * contrast;
-            b = mean_l_val + (b - mean_l_val) * contrast;
-        }
-
-        // 3. 飽和度 (Saturation)
-        if (saturation - 1.0).abs() >= 1e-4 {
-            let l = 0.299 * r + 0.587 * g + 0.114 * b;
-            r = l + (r - l) * saturation;
-            g = l + (g - l) * saturation;
-            b = l + (b - l) * saturation;
-        }
-
-        // 夾持並轉回 u8
-        pixel[0] = r.clamp(0.0, 255.0) as u8;
-        pixel[1] = g.clamp(0.0, 255.0) as u8;
-        pixel[2] = b.clamp(0.0, 255.0) as u8;
-    });
+    result
+        .par_chunks_exact_mut(channels)
+        .for_each(|pixel| fine.apply_pixel(pixel, mean_l_val));
 
     result
 }
 
-/// 對 RgbaImage 套用完整的微調參數管線
+/// 對 RgbaImage 套用完整的微調參數管線：清晰度 → 融合核心（快速修復、風格、白平衡、細部調整）→ 色調曲線。
+///
+/// 每次呼叫都重新計算階段 A；需要重複預覽同一底圖時改用 [`apply_adjustments_rgba_cached`]。
 pub fn apply_adjustments_rgba(img: &RgbaImage, params: &AdjustmentParams) -> RgbaImage {
+    apply_adjustments_rgba_cached(img, params, &mut crate::filters::BaseStageCache::default())
+}
+
+/// 與 [`apply_adjustments_rgba`] 相同，但以 `cache` 重用只依底圖的階段 A（快速修復 LUT、清晰度輸出）。
+///
+/// 呼叫端須保證同一個 `cache` 只搭配同一張底圖；底圖改變時應換用新的快取。
+pub fn apply_adjustments_rgba_cached(
+    img: &RgbaImage,
+    params: &AdjustmentParams,
+    cache: &mut crate::filters::BaseStageCache,
+) -> RgbaImage {
     if params.is_identity() {
         return img.clone();
     }
-
-    let width = img.width();
-    let height = img.height();
-    let channels = 4;
-
-    // 先套用白平衡
-    let wb_applied =
-        apply_white_balance_raw(img.as_raw(), channels, params.temperature, params.tint);
-
-    // 再套用細部微調 (亮度、對比、飽和度)
-    let fine_tuned = apply_fine_tune_raw(
-        &wb_applied,
-        width,
-        height,
-        channels,
-        params.brightness,
-        params.contrast,
-        params.saturation,
-    );
-
-    let mut image = RgbaImage::from_raw(width, height, fine_tuned).unwrap_or_else(|| img.clone());
+    let quick_fix = cache.quick_fix(img, params.quick_fix);
+    let clarity = params.quick_fix.clarity.then(|| cache.clarity(img));
+    let input = clarity.as_deref().unwrap_or(img);
+    let cfg = crate::filters::ColorPipeline {
+        quick_fix,
+        style: params.style,
+        temperature: params.temperature,
+        tint: params.tint,
+        brightness: params.brightness,
+        contrast: params.contrast,
+        saturation: params.saturation,
+    };
+    let mut image = crate::filters::apply_color_pipeline(input, &cfg);
     params.curves.apply_in_place(&mut image);
     image
 }

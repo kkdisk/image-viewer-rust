@@ -94,6 +94,8 @@ impl Preset {
                 green: curves[2],
                 blue: curves[3],
             },
+            // 結構版本 1 不保存快速修復與熱門風格（D2）。
+            ..Default::default()
         })
     }
 }
@@ -272,7 +274,12 @@ impl ImageViewerApp {
                 } else {
                     match imported.preset.params() {
                         Ok(params) => {
-                            self.slider_params = params;
+                            // 預設集只取代其含有的欄位，保留目前的快速修復與熱門風格選取（D2）。
+                            self.slider_params = AdjustmentParams {
+                                quick_fix: self.slider_params.quick_fix,
+                                style: self.slider_params.style,
+                                ..params
+                            };
                             self.queue_toning_preview();
                             self.show_side_panel = true;
                             self.convenience.info_tab = false;
@@ -293,7 +300,9 @@ impl ImageViewerApp {
                 self.save_preset_bytes(path, bytes, false);
                 return;
             }
-            ResultMessage::Saved(Ok(())) => Ok("已匯出調色預設集，圖片未變更".into()),
+            ResultMessage::Saved(Ok(())) => {
+                Ok("已匯出調色預設集（不含快速修復與熱門風格），圖片未變更".into())
+            }
             ResultMessage::Imported(Err(e))
             | ResultMessage::Checked(Err(e))
             | ResultMessage::Saved(Err(e)) => Err(e),
@@ -400,6 +409,85 @@ mod tests {
             );
             std::thread::sleep(Duration::from_millis(2));
         }
+    }
+    fn filter_params() -> AdjustmentParams {
+        use core_image::filters::{QuickFixFlags, StyleId, StyleSelection};
+        AdjustmentParams {
+            quick_fix: QuickFixFlags {
+                auto_enhance: true,
+                clarity: true,
+                ..Default::default()
+            },
+            style: Some(StyleSelection::new(StyleId::CinematicTealOrange, 80)),
+            temperature: 15,
+            contrast: 1.2,
+            ..Default::default()
+        }
+    }
+    #[test]
+    fn filters_preview_apply_once_undo_redo_and_output_are_consistent() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = ImageViewerApp::default();
+        app.session = Some(viewer_state::EditingSession::new(
+            image::RgbaImage::from_fn(40, 30, |x, y| {
+                image::Rgba([(x * 6) as u8, (y * 8) as u8, ((x + y) * 3) as u8, 200])
+            }),
+            None,
+        ));
+        let source = app.session.as_ref().unwrap().committed_image();
+        let params = filter_params();
+        let expected = core_image::apply_adjustments_rgba(&source, &params);
+        assert_ne!(expected, *source);
+        // 快速連續調整強度：只交付最新結果。
+        for strength in [20, 50, 80] {
+            app.slider_params = AdjustmentParams {
+                style: params
+                    .style
+                    .map(|s| core_image::filters::StyleSelection { strength, ..s }),
+                ..params
+            };
+            app.queue_toning_preview();
+        }
+        wait(&mut app);
+        assert_eq!(*app.session.as_ref().unwrap().active_image(), expected);
+        assert_eq!(*app.session.as_ref().unwrap().committed_image(), *source);
+        assert!(app.apply_current_adjustments());
+        let session = app.session.as_ref().unwrap();
+        assert_eq!(session.history().undo_len(), 1);
+        assert_eq!(*session.committed_image(), expected);
+        assert!(app.slider_params.is_identity(), "套用後清除濾鏡選取");
+        let output = dir.path().join("濾鏡.png");
+        core_image::output::save_with_options(
+            &app.session.as_ref().unwrap().committed_image(),
+            &output,
+            Default::default(),
+        )
+        .unwrap();
+        assert_eq!(image::open(&output).unwrap().to_rgba8(), expected);
+        app.undo();
+        assert_eq!(*app.session.as_ref().unwrap().committed_image(), *source);
+        app.redo();
+        assert_eq!(*app.session.as_ref().unwrap().committed_image(), expected);
+    }
+    #[test]
+    fn importing_a_preset_keeps_current_filter_selection() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("曲線.json");
+        let mut app = app();
+        app.slider_params = curve_params();
+        assert!(app.export_toning_preset(path.clone()));
+        wait(&mut app);
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.contains("\"version\": 1"));
+        assert!(!text.contains("quick_fix") && !text.contains("style"));
+        let filters = filter_params();
+        app.slider_params = filters;
+        assert!(app.import_toning_preset(path));
+        wait(&mut app);
+        assert_eq!(app.slider_params.quick_fix, filters.quick_fix);
+        assert_eq!(app.slider_params.style, filters.style);
+        assert_eq!(app.slider_params.curves, curve_params().curves);
+        assert_eq!(app.slider_params.temperature, curve_params().temperature);
     }
     #[test]
     fn preset_roundtrip_preview_apply_undo_redo_and_output_are_consistent() {

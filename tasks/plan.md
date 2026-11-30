@@ -1,3 +1,35 @@
+## 快速修復與熱門風格濾鏡 0.10.0 規劃（2026-11-30，僅規劃，尚未授權實作）
+
+規格草案：[SPEC_FILTER_PRESETS.md](../docs/SPEC_FILTER_PRESETS.md)。來源為 PyQt6 版 v2.9.0 濾鏡系統（已提交於 `afb4c3c`，2026-11-30 核對工作樹一致）。2026-11-30 核對：兩版白平衡／細部調整係數一致，但本專案每段以 `as u8` 截斷、PyQt6 版最後才四捨五入，新增 D6 處理；`image 0.25.10` 已有 `fast_blur`。對應 ROADMAP F13 自動校正與 F14 鄰域濾鏡子集（僅清晰度）。不新增 crate。
+
+現況盤點：`core_image::ops::AdjustmentParams`（5 項微調＋`CurveSet`，`Copy`）；`apply_adjustments_rgba` 依序呼叫白平衡、細部調整（各複製一次緩衝區）再套曲線；預覽經 `debounce_queue` 的 `PixelOperation::Adjust`，以 `session.identity()`（文件 id、歷史節點 id）核對；側欄為 `panels::AdjustmentPanel`（`panels/mod.rs` 746 行，寬 240–420 px）；調色預設集結構版本 1 拒絕未知欄位。PyQt6 版的融合核心 `rust_ext/src/filters.rs` 只依賴 rayon，可去除 PyO3 包裝後移入。
+
+依賴順序：B0 →（2026-11-30 使用者確認 D1–D6 與版本號並授權）→ B1 → B2 →（檢查點 1）→ B3 → B4 →（檢查點 2）→ 交付。
+
+### B0：規格與決策（本輪）
+- 內容：規格草案、本計畫與 todo；ROADMAP 的 F13／F14 狀態與版本欄待授權後更新。
+- 驗收：使用者確認規格第 8 節 D1–D6 與版本 0.10.0。
+
+### B1：core-image 濾鏡演算法（M）— 2026-11-30 完成
+- 內容：新增 `core-image/src/filters.rs`：`StyleId`、6 組風格常數與線性內插 LUT、LUT 合成、`QuickFixFlags` 與互斥純函式、自動對比／自動白平衡／自動增強（亮度直方圖由像素重算）、清晰度（D5 量測後定案模糊實作）、融合核心。PyQt6 版融合核心先複製到 `ref_algorithms/filters.rs` 作對照。
+- 驗收：單元測試（恆等、Alpha、互斥、紅藍雙色圖會拉伸、全黑／全白圖回傳單位增益、高冷黑白保留色偏、清晰度性質測試）；黃金樣本誤差 ≤ 1（腳本 `scripts/gen_filter_golden.py`、資料 `crates/core-image/tests/data/filter_golden_v1.json`）。
+- 風險：本專案白平衡／細部調整公式若與 PyQt6 版不同，以本專案為準，黃金樣本的組合案例改由本專案公式產生並註明。
+
+### B2：參數與管線整合（M）— 2026-11-30 完成
+- 內容：`AdjustmentParams` 新增 `quick_fix`、`style`，`is_identity` 追加條件；`apply_adjustments_rgba` 改為「清晰度 → 融合核心 → 曲線」；預覽工作執行緒內以 `session.identity()` 為鍵快取階段 A（快速修復 LUT、清晰度輸出）；調色預設集依 D2 維持結構版本 1、匯入保留濾鏡選取。
+- 驗收：既有 0.7.0 預設集與曲線測試逐位元組不變；拖動滑桿不重算階段 A（計數測試）；切圖或套用後快取失效；套用一次、Undo、Redo、輸出一致。
+
+### 檢查點 1 — 2026-11-30 通過
+- 全工作區測試、Clippy、格式通過；記錄 12MP／24MP 預覽與清晰度首次耗時。
+
+### B3：側欄介面（M）— 2026-11-30 完成（待原生驗收）
+- 內容：新增 `panels/filter_panel.rs`：快速修復 2×2、熱門風格 2×3 縮圖卡（寬度三等分）、強度滑桿（D4：去抖即時預覽＋`drag_stopped()` 補送最終值，未選風格時停用）；「白平衡」「細部調整」「色調曲線」維持可收合；底部固定套用／取消／重設。縮圖卡在背景產生（候選併入 `histogram_loader`），身分不符丟棄，切圖／清圖／切影片清空。
+- 驗收：最小側欄寬 240 px 無水平捲動或裁切、高 DPI、快速切圖不顯示舊縮圖、焦點在濾鏡控制項時方向鍵不切圖、重設清除全部選取。
+
+### B4：驗收與交付（S）— 2026-11-30 完成（改版 0.10.0 並封裝；提交、標籤、推送待授權）
+- 內容：README、CHANGELOG、FEATURE_CHECKLIST、ROADMAP、RESOURCE_MEASUREMENTS、驗證紀錄 `docs/VALIDATION_V0100.md`；24MP 拖動強度滑桿體感（不順則依 D4 改為放開才預覽）。
+- 驗收：全工作區測試、Clippy、格式、發布建置與產物版本核對；使用者原生驗收；版本號、提交、標籤與推送皆待使用者另行授權。
+
 ## 清除最近清單與 0.9.1 交付（2026-11-12，使用者已授權）
 
 - [x] 「檔案 → 最近開啟」有項目時顯示「清除最近清單」；偏好設定新增 `recent_cleared_ms` 清除時間點（舊設定檔預設 0），讀取與鎖內合併共用 `retain_live_recent` 規則，新增／移除項目的時間一律晚於清除時間點。

@@ -158,7 +158,9 @@ impl EditingSession {
         if let Some(preview) = self.preview_image.take() {
             self.history.push(
                 preview,
-                if self.adjustment_params.curves.is_identity() {
+                if self.adjustment_params.has_filters() {
+                    "套用濾鏡與調色"
+                } else if self.adjustment_params.curves.is_identity() {
                     "套用微調參數"
                 } else {
                     "套用調色與曲線"

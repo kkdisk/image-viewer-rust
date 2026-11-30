@@ -36,6 +36,9 @@ pub(crate) struct DisplayTexture {
     sampling: SamplingMode,
     observed: Option<(Arc<RgbaImage>, ViewSignature)>,
     changed_at: f64,
+    /// 目前來源所屬的文件；同文件同尺寸換來源（預覽、套用、復原）時保留舊紋理直到新紋理完成。
+    document: Option<u64>,
+    requested_document: Option<u64>,
     pub region: egui::Rect,
 }
 
@@ -93,6 +96,8 @@ impl Default for DisplayTexture {
             sampling: SamplingMode::default(),
             observed: None,
             changed_at: 0.0,
+            document: None,
+            requested_document: None,
             region: egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1.0, 1.0)),
         }
     }
@@ -101,6 +106,10 @@ impl Default for DisplayTexture {
 impl DisplayTexture {
     pub fn set_sampling(&mut self, sampling: SamplingMode) {
         self.sampling = sampling;
+    }
+    /// 設定下一次同步的來源文件；`None` 代表不保證連續，換來源時立即清空舊紋理。
+    pub fn set_document(&mut self, document: Option<u64>) {
+        self.document = document;
     }
     #[cfg(test)]
     pub fn sync(
@@ -189,14 +198,23 @@ impl DisplayTexture {
             .as_ref()
             .is_some_and(|(image, old_key)| Arc::ptr_eq(image, &source) && *old_key == key);
         if changed {
-            if !self
+            let same_image = self
                 .requested
                 .as_ref()
-                .is_some_and(|(image, _)| Arc::ptr_eq(image, &source))
-            {
+                .is_some_and(|(image, _)| Arc::ptr_eq(image, &source));
+            // 同一文件、相同尺寸的新來源（調色預覽、套用、復原）沿用舊紋理，避免閃爍「無影像資料」；
+            // 換文件或尺寸改變時立即清空，不顯示錯誤的圖。
+            let continuous = self.document.is_some()
+                && self.document == self.requested_document
+                && self
+                    .requested
+                    .as_ref()
+                    .is_some_and(|(image, _)| image.dimensions() == source.dimensions());
+            if !same_image && !continuous {
                 *texture = None;
             }
             self.requested = Some((Arc::clone(&source), key));
+            self.requested_document = self.document;
             self.ready = false;
             if let Ok(mut pending) = self.pending.lock() {
                 *pending = Some((Arc::clone(&source), key));
@@ -233,6 +251,7 @@ impl DisplayTexture {
     pub fn clear(&mut self) {
         self.observed = None;
         self.requested = None;
+        self.requested_document = None;
         self.ready = false;
         if let Ok(mut pending) = self.pending.lock() {
             *pending = None;
@@ -331,6 +350,57 @@ mod tests {
             },
             |ctx| display.sync_view(ctx, Arc::clone(source), texture, "quality", view, "quality"),
         );
+    }
+    #[test]
+    fn preview_of_same_document_keeps_old_texture_until_new_one_arrives() {
+        let ctx = egui::Context::default();
+        let view = viewer_state::ViewportState::default();
+        let wait_ready = |display: &mut DisplayTexture,
+                          source: &Arc<RgbaImage>,
+                          texture: &mut Option<egui::TextureHandle>| {
+            let start = Instant::now();
+            while !display.ready {
+                frame(display, &ctx, source, texture, &view, 1.0);
+                assert!(start.elapsed() < Duration::from_secs(5));
+                std::thread::sleep(Duration::from_millis(1));
+            }
+        };
+        let base = Arc::new(RgbaImage::from_pixel(
+            64,
+            32,
+            image::Rgba([10, 20, 30, 255]),
+        ));
+        let preview = Arc::new(RgbaImage::from_pixel(
+            64,
+            32,
+            image::Rgba([90, 20, 30, 255]),
+        ));
+        let mut display = DisplayTexture::default();
+        let mut texture = None;
+        display.set_document(Some(7));
+        wait_ready(&mut display, &base, &mut texture);
+        let old = texture.as_ref().unwrap().id();
+        // 同文件、同尺寸的預覽：新紋理完成前仍顯示舊紋理，不出現「無影像資料」。
+        frame(&mut display, &ctx, &preview, &mut texture, &view, 1.0);
+        assert!(texture.is_some(), "預覽運算中不得清空主畫面");
+        wait_ready(&mut display, &preview, &mut texture);
+        assert_ne!(texture.as_ref().unwrap().id(), old);
+        // 換文件：立即清空，不把上一張圖當成新圖顯示。
+        let other = Arc::new(RgbaImage::from_pixel(64, 32, image::Rgba([1, 2, 3, 255])));
+        display.set_document(Some(8));
+        frame(&mut display, &ctx, &other, &mut texture, &view, 1.0);
+        assert!(texture.is_none(), "換文件須清空舊紋理");
+        wait_ready(&mut display, &other, &mut texture);
+        // 同文件但尺寸改變（裁切）：清空。
+        let cropped = Arc::new(RgbaImage::from_pixel(32, 32, image::Rgba([1, 2, 3, 255])));
+        frame(&mut display, &ctx, &cropped, &mut texture, &view, 1.0);
+        assert!(texture.is_none(), "尺寸改變須清空舊紋理");
+        // 未指定文件（原圖、參考圖）維持舊行為：換來源即清空。
+        wait_ready(&mut display, &cropped, &mut texture);
+        display.set_document(None);
+        let next = Arc::new(RgbaImage::from_pixel(32, 32, image::Rgba([5, 5, 5, 255])));
+        frame(&mut display, &ctx, &next, &mut texture, &view, 1.0);
+        assert!(texture.is_none());
     }
     #[test]
     fn idle_250_percent_uses_cubic_texture_and_pan_resets_timer() {

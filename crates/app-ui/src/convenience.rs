@@ -192,6 +192,10 @@ impl ImageViewerApp {
                             is_computing,
                             histogram_data: self.cached_histogram.as_ref(),
                             histogram_mode: &mut self.histogram_mode,
+                            style_strength: &mut self.style_strength,
+                            style_thumbnails: self
+                                .style_thumbnails
+                                .textures(self.session.as_ref().map(|s| s.identity())),
                         },
                         action,
                     );

@@ -109,6 +109,9 @@ pub struct ImageViewerApp {
     histogram_pending: bool,
     /// 直方圖顯示模式 (RGB 疊加、純 R、純 G、純 B、Luma)
     pub histogram_mode: crate::panels::HistogramMode,
+    /// 熱門風格強度滑桿保留值（預設 80）。
+    pub style_strength: u8,
+    pub(crate) style_thumbnails: crate::style_thumbnails::StyleThumbnails,
     /// 是否啟用局部放大鏡 (快捷鍵 M)
     pub magnifier_enabled: bool,
     /// 局部放大鏡縮放倍率 (預設 4x，可切換 2x, 4x, 8x)
@@ -174,6 +177,8 @@ impl Default for ImageViewerApp {
             histogram_loader: crate::histogram_loader::HistogramLoader::default(),
             histogram_pending: false,
             histogram_mode: crate::panels::HistogramMode::default(),
+            style_strength: core_image::filters::DEFAULT_STYLE_STRENGTH,
+            style_thumbnails: Default::default(),
             magnifier_enabled: false,
             magnifier_zoom: 4,
         }
@@ -529,6 +534,7 @@ impl ImageViewerApp {
         self.original_display.set_sampling(sampling);
         self.reference_display.set_sampling(sampling);
         if let Some(session) = &self.session {
+            self.active_display.set_document(Some(session.identity().0));
             self.active_display.sync_view(
                 ctx,
                 session.active_image(),
@@ -611,6 +617,23 @@ impl ImageViewerApp {
             self.last_histogram_image = None;
             self.histogram_pending = false;
             while self.histogram_loader.poll().is_some() {}
+        }
+    }
+
+    /// 依目前已提交底圖同步風格縮圖卡；側欄調整頁可見時才產生，身分不符立即清空。
+    pub(crate) fn sync_style_thumbnails(&mut self, ctx: &egui::Context) {
+        let visible = self.show_side_panel
+            && !self.browsing.fullscreen
+            && !self.convenience.info_tab
+            && !self.photo_browser.grid_open
+            && self.geometry.is_none();
+        let current = self
+            .session
+            .as_ref()
+            .map(|s| (s.identity(), s.committed_image()));
+        self.style_thumbnails.sync(ctx, current, visible);
+        if visible && self.style_thumbnails.is_pending() {
+            ctx.request_repaint_after(std::time::Duration::from_millis(16));
         }
     }
 
@@ -1043,6 +1066,7 @@ impl eframe::App for ImageViewerApp {
         self.grid_thumbnails.poll_results(ctx);
         self.sync_texture(ctx);
         self.sync_histogram();
+        self.sync_style_thumbnails(ctx);
         if self.histogram_pending && self.show_side_panel {
             ctx.request_repaint_after(std::time::Duration::from_millis(16));
         }
@@ -1177,6 +1201,7 @@ impl eframe::App for ImageViewerApp {
                     }
                     crate::panels::MenuAction::ExportPreset => {
                         if let Some(path) = rfd::FileDialog::new()
+                            .set_title("匯出調色預設集（不含快速修復與熱門風格）")
                             .add_filter("調色預設集", &["json"])
                             .set_file_name("自訂調色.json")
                             .save_file()
@@ -1296,6 +1321,9 @@ impl eframe::App for ImageViewerApp {
                 Some(crate::panels::AdjustmentAction::Change) => self.queue_toning_preview(),
                 Some(crate::panels::AdjustmentAction::Reset)
                 | Some(crate::panels::AdjustmentAction::Cancel) => {
+                    if adjustment_action == Some(crate::panels::AdjustmentAction::Reset) {
+                        self.style_strength = core_image::filters::DEFAULT_STYLE_STRENGTH;
+                    }
                     self.debouncer.cancel_pending();
                     self.pending_adjustment = None;
                     self.slider_params = AdjustmentParams::default();
@@ -1967,4 +1995,113 @@ mod selected_label_copy_tests {
 pub(crate) struct TestSaveDialog {
     pub response: Option<PathBuf>,
     pub requested: Option<(Option<PathBuf>, Option<String>)>,
+}
+
+#[cfg(test)]
+mod filter_keyboard_tests {
+    use super::*;
+
+    fn find_text(shape: &egui::Shape, label: &str) -> Option<egui::Pos2> {
+        match shape {
+            egui::Shape::Text(text) if text.galley.text() == label => {
+                Some(text.pos + text.galley.size() * 0.5)
+            }
+            egui::Shape::Vec(shapes) => shapes.iter().find_map(|s| find_text(s, label)),
+            _ => None,
+        }
+    }
+
+    fn run(
+        app: &mut ImageViewerApp,
+        ctx: &egui::Context,
+        events: Vec<egui::Event>,
+    ) -> egui::FullOutput {
+        ctx.run(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(1000.0, 900.0),
+                )),
+                events,
+                ..Default::default()
+            },
+            |ctx| {
+                let mut action = None;
+                app.show_inspector(ctx, &mut action);
+                app.handle_shortcuts(ctx);
+            },
+        )
+    }
+
+    fn arrow_right() -> egui::Event {
+        egui::Event::Key {
+            key: Key::ArrowRight,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: Default::default(),
+        }
+    }
+
+    fn app() -> ImageViewerApp {
+        let mut app = ImageViewerApp {
+            session: Some(EditingSession::new(image::RgbaImage::new(8, 8), None)),
+            show_side_panel: true,
+            ..Default::default()
+        };
+        app.playlist
+            .set_custom_list(vec!["a.png".into(), "b.png".into()]);
+        app
+    }
+
+    #[test]
+    fn arrow_keys_do_not_navigate_while_a_filter_control_has_focus() {
+        // 對照：沒有焦點時方向鍵會切圖，確保下方斷言不是空轉。
+        let ctx = egui::Context::default();
+        let mut control = app();
+        run(&mut control, &ctx, vec![]);
+        run(&mut control, &ctx, vec![arrow_right()]);
+        assert!(control.is_loading_image(), "對照組應切到下一張");
+
+        for label in ["暖陽底片", "自動對比"] {
+            let ctx = egui::Context::default();
+            let mut app = app();
+            let mut pos = None;
+            for _ in 0..3 {
+                let output = run(&mut app, &ctx, vec![]);
+                pos = output
+                    .shapes
+                    .iter()
+                    .find_map(|s| find_text(&s.shape, label));
+            }
+            let pos = pos.unwrap_or_else(|| panic!("找不到「{label}」"));
+            run(
+                &mut app,
+                &ctx,
+                vec![
+                    egui::Event::PointerMoved(pos),
+                    egui::Event::PointerButton {
+                        pos,
+                        button: egui::PointerButton::Primary,
+                        pressed: true,
+                        modifiers: Default::default(),
+                    },
+                ],
+            );
+            run(
+                &mut app,
+                &ctx,
+                vec![egui::Event::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Primary,
+                    pressed: false,
+                    modifiers: Default::default(),
+                }],
+            );
+            assert!(!app.slider_params.is_identity(), "{label} 應已選取");
+            run(&mut app, &ctx, vec![arrow_right()]);
+            assert!(!app.is_loading_image(), "焦點在「{label}」時不得切圖");
+            assert_eq!(app.playlist.current_index(), Some(0));
+        }
+    }
 }

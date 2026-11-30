@@ -1,5 +1,11 @@
 //! 有界像素工作：一項執行、一項最新等待，調色與幾何共用同一工作執行緒。
-use core_image::{AdjustmentParams, apply_adjustments_rgba, geometry::EditOperation};
+//!
+//! 調色工作帶有底圖身分（文件 id、歷史節點 id）時，工作執行緒內以該身分快取階段 A
+//! （快速修復 LUT、清晰度輸出）；身分改變或 `cancel_pending` 時整批丟棄。
+use core_image::{
+    AdjustmentParams, apply_adjustments_rgba, apply_adjustments_rgba_cached,
+    filters::BaseStageCache, geometry::EditOperation,
+};
 use image::RgbaImage;
 use std::sync::{
     Arc, Mutex,
@@ -30,6 +36,15 @@ pub struct AdjustmentDebouncer {
     wake: mpsc::SyncSender<()>,
     result: Arc<Mutex<Option<AdjustmentResult>>>,
     busy: Arc<AtomicBool>,
+    release_cache: Arc<AtomicBool>,
+    stats: Arc<StageStats>,
+}
+/// 工作執行緒實際計算階段 A 的累計次數與目前快取持有量（供測試與資源量測）。
+#[derive(Default)]
+pub struct StageStats {
+    pub quick_fix_runs: AtomicU64,
+    pub clarity_runs: AtomicU64,
+    pub retained_bytes: AtomicU64,
 }
 impl Default for AdjustmentDebouncer {
     fn default() -> Self {
@@ -44,9 +59,17 @@ impl AdjustmentDebouncer {
         let (wake, requests) = mpsc::sync_channel(1);
         let result = Arc::new(Mutex::new(None));
         let output = result.clone();
+        let release_cache = Arc::new(AtomicBool::new(false));
+        let stats = Arc::new(StageStats::default());
         let (v, p, b) = (version.clone(), pending.clone(), busy.clone());
+        let (release, st) = (release_cache.clone(), stats.clone());
         std::thread::spawn(move || {
+            let mut stage: Option<((u64, u64), BaseStageCache)> = None;
             while requests.recv().is_ok() {
+                if release.swap(false, Ordering::SeqCst) {
+                    stage = None;
+                    st.retained_bytes.store(0, Ordering::SeqCst);
+                }
                 let task = match p.lock() {
                     Ok(mut slot) => {
                         let task = slot.take();
@@ -66,9 +89,24 @@ impl AdjustmentDebouncer {
                     continue;
                 }
                 let pixels = match task.operation {
-                    PixelOperation::Adjust(params) => {
-                        Ok(apply_adjustments_rgba(&task.source, &params))
-                    }
+                    PixelOperation::Adjust(params) => Ok(match task.identity {
+                        Some(identity) => {
+                            if stage.as_ref().is_none_or(|(key, _)| *key != identity) {
+                                stage = Some((identity, BaseStageCache::default()));
+                            }
+                            let cache = &mut stage.as_mut().expect("剛建立的快取").1;
+                            let (quick, clarity) = (cache.quick_fix_runs(), cache.clarity_runs());
+                            let out = apply_adjustments_rgba_cached(&task.source, &params, cache);
+                            st.quick_fix_runs
+                                .fetch_add(cache.quick_fix_runs() - quick, Ordering::SeqCst);
+                            st.clarity_runs
+                                .fetch_add(cache.clarity_runs() - clarity, Ordering::SeqCst);
+                            st.retained_bytes
+                                .store(cache.retained_bytes() as u64, Ordering::SeqCst);
+                            out
+                        }
+                        None => apply_adjustments_rgba(&task.source, &params),
+                    }),
                     PixelOperation::Geometry(op) => {
                         op.apply(&task.source).map_err(|e| e.to_string())
                     }
@@ -93,6 +131,8 @@ impl AdjustmentDebouncer {
             wake,
             result,
             busy,
+            release_cache,
+            stats,
         }
     }
     pub fn request(&self, source: Arc<RgbaImage>, params: AdjustmentParams) -> u64 {
@@ -123,7 +163,10 @@ impl AdjustmentDebouncer {
     pub fn latest_request_id(&self) -> u64 {
         self.version.load(Ordering::SeqCst)
     }
+    /// 取消等待與未交付結果，並請工作執行緒釋放階段 A 快取（切圖、套用、取消、重設皆經此處）。
     pub fn cancel_pending(&self) {
+        self.release_cache.store(true, Ordering::SeqCst);
+        let _ = self.wake.try_send(());
         self.version.fetch_add(1, Ordering::SeqCst);
         if let Ok(mut slot) = self.pending.lock() {
             *slot = None;
@@ -139,11 +182,88 @@ impl AdjustmentDebouncer {
     pub fn is_computing(&self) -> bool {
         self.busy.load(Ordering::SeqCst)
     }
+    pub fn stage_stats(&self) -> &StageStats {
+        &self.stats
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use core_image::filters::{QuickFixFlags, StyleId, StyleSelection};
+
+    fn wait_for(worker: &AdjustmentDebouncer, id: u64) -> AdjustmentResult {
+        let start = std::time::Instant::now();
+        loop {
+            if let Some(result) = worker.poll() {
+                assert_eq!(result.request_id, id);
+                return result;
+            }
+            assert!(start.elapsed() < std::time::Duration::from_secs(10));
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+    }
+
+    #[test]
+    fn stage_a_is_cached_per_identity_and_released_on_cancel() {
+        let worker = AdjustmentDebouncer::new();
+        let source = Arc::new(RgbaImage::from_fn(96, 64, |x, y| {
+            image::Rgba([(x * 2) as u8, (y * 3) as u8, ((x + y) * 2) as u8, 255])
+        }));
+        let mut params = AdjustmentParams {
+            quick_fix: QuickFixFlags {
+                auto_enhance: true,
+                clarity: true,
+                ..Default::default()
+            },
+            style: Some(StyleSelection::new(StyleId::FujiFilm, 80)),
+            ..Default::default()
+        };
+        let stats = worker.stage_stats();
+        // 拖動其他滑桿與強度：階段 A 只算一次，結果與無快取管線一致。
+        for step in 0..6 {
+            params.brightness = 1.0 + step as f32 * 0.05;
+            params.style = Some(StyleSelection::new(StyleId::FujiFilm, 50 + step * 10));
+            let id = worker.submit(source.clone(), Some((1, 1)), PixelOperation::Adjust(params));
+            let result = wait_for(&worker, id);
+            assert_eq!(
+                *result.pixels.unwrap(),
+                apply_adjustments_rgba(&source, &params)
+            );
+        }
+        assert_eq!(stats.quick_fix_runs.load(Ordering::SeqCst), 1);
+        assert_eq!(stats.clarity_runs.load(Ordering::SeqCst), 1);
+        assert_eq!(
+            stats.retained_bytes.load(Ordering::SeqCst),
+            source.as_raw().len() as u64
+        );
+
+        // 換一組自動旗標只重算 LUT，不重算清晰度。
+        params.quick_fix = params
+            .quick_fix
+            .toggled(core_image::filters::QuickFixItem::AutoContrast, true);
+        let id = worker.submit(source.clone(), Some((1, 1)), PixelOperation::Adjust(params));
+        wait_for(&worker, id);
+        assert_eq!(stats.quick_fix_runs.load(Ordering::SeqCst), 2);
+        assert_eq!(stats.clarity_runs.load(Ordering::SeqCst), 1);
+
+        // 歷史節點改變（如套用後）：整批失效。
+        let id = worker.submit(source.clone(), Some((1, 2)), PixelOperation::Adjust(params));
+        wait_for(&worker, id);
+        assert_eq!(stats.quick_fix_runs.load(Ordering::SeqCst), 3);
+        assert_eq!(stats.clarity_runs.load(Ordering::SeqCst), 2);
+
+        // 取消（切圖、取消、重設）：釋放快取，同身分再次請求須重算。
+        worker.cancel_pending();
+        let start = std::time::Instant::now();
+        while stats.retained_bytes.load(Ordering::SeqCst) != 0 {
+            assert!(start.elapsed() < std::time::Duration::from_secs(5));
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        let id = worker.submit(source.clone(), Some((1, 2)), PixelOperation::Adjust(params));
+        wait_for(&worker, id);
+        assert_eq!(stats.clarity_runs.load(Ordering::SeqCst), 3);
+    }
     #[test]
     fn rapid_requests_keep_bounded_sources_and_deliver_latest() {
         let worker = AdjustmentDebouncer::new();

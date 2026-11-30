@@ -231,6 +231,7 @@ fn adjustment_footer_stays_visible_at_minimum_window_size_and_blocks_early_apply
             ..Default::default()
         };
         let mut mode = HistogramMode::Rgb;
+        let mut strength = 80u8;
         let mut action = None;
         let mut frame = |events| {
             action = None;
@@ -261,6 +262,8 @@ fn adjustment_footer_stays_visible_at_minimum_window_size_and_blocks_early_apply
                             is_computing: computing,
                             histogram_data: None,
                             histogram_mode: &mut mode,
+                            style_strength: &mut strength,
+                            style_thumbnails: None,
                         },
                         &mut action,
                     );
