@@ -1,6 +1,6 @@
 # 0.10.0 驗證紀錄
 
-日期：2026-11-30 起。範圍：快速修復與熱門風格濾鏡，規格 [SPEC_FILTER_PRESETS.md](SPEC_FILTER_PRESETS.md)。B1–B4、檢查點 1、2 與原生桌面驗收完成；使用者授權改版 0.10.0 並封裝。提交、標籤與推送尚未授權。
+日期：2026-11-30 起。範圍：快速修復與熱門風格濾鏡，規格 [SPEC_FILTER_PRESETS.md](SPEC_FILTER_PRESETS.md)。B1–B4、檢查點 1、2 與原生桌面驗收完成；已交付 0.10.0（見文末 Git 交付）。
 
 ## B1：演算法
 
@@ -69,3 +69,11 @@
 
 - 階段 A 快取在預覽工作執行緒內持有一張清晰度輸出（24MP 約 96 MB），`cancel_pending` 後釋放。
 - `box_blur_rgb` 計算期間另需兩個同尺寸暫存緩衝區（24MP 約 192 MB），計算結束即釋放。`RESOURCE_MEASUREMENTS.md` 於 B4 更新。
+
+## Git 交付完成
+
+- 交付提交 `3b6e61d2a050c3ecad8bd51c2c53cd0ee6d8a29f` 已推送 main；[該提交 CI](https://github.com/kkdisk/image-viewer-rust/actions/runs/46367278274) 通過（quality 成功，release 僅標籤觸發而略過）後才建立標籤。
+- 附註標籤 `v0.10.0` 已推送；標籤物件 `cefe84d12c9dd378307c0bb093f34b8981ead5f2`，遠端解析正確指向上述提交。
+- [標籤 CI](https://github.com/kkdisk/image-viewer-rust/actions/runs/46368365371) 完整通過（quality、release 皆成功），已建立 Release **草稿** `v0.10.0`，附 `rust-image-viewer-0.10.0-windows-x64.zip` 與 `.sha256`；尚未公開發布。
+- CI 產物 ZIP SHA-256：`a4656fcfb309baed14968862a46053ad8e0886d8a00f92f88335bde8cfb8b40c`。與上方本機封裝雜湊不同屬預期（各自建置與壓縮時間戳記不同）。
+- 本節為後續文件提交，保留 v0.10.0 指向已通過 CI 的交付提交。
