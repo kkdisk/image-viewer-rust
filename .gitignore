@@ -1,4 +1,6 @@
 /target
+# 臨時或平行建置目錄（例如 worktree 共用的 target-fix）
+/target*/
 /dist
 /config.json
 **/*.rs.bk
