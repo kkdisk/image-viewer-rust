@@ -1,7 +1,7 @@
 //! 文件狀態、檔名資訊與可操作縮放控制。
 
 use crate::{app::ImageViewerApp, theme::ThemeColors};
-use egui::{Color32, Margin, RichText, TopBottomPanel};
+use egui::{Color32, Margin, RichText};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DocumentStatus {
@@ -51,16 +51,16 @@ pub struct StatusBarState<'a> {
 pub struct StatusBar;
 
 impl StatusBar {
-    pub fn show(ctx: &egui::Context, state: &StatusBarState<'_>) -> Option<ZoomAction> {
+    pub fn show(ui: &mut egui::Ui, state: &StatusBarState<'_>) -> Option<ZoomAction> {
         let mut action = None;
-        TopBottomPanel::bottom("bottom_status_bar")
-            .exact_height(64.0)
+        egui::Panel::bottom("bottom_status_bar")
+            .exact_size(64.0)
             .frame(
-                egui::Frame::none()
+                egui::Frame::NONE
                     .fill(ThemeColors::BG_PANEL)
-                    .inner_margin(Margin::symmetric(12.0, 4.0)),
+                    .inner_margin(Margin::symmetric(12, 4)),
             )
-            .show(ctx, |ui| {
+            .show(ui, |ui| {
                 ui.spacing_mut().item_spacing.y = 4.0;
                 ui.spacing_mut().interact_size.y = 24.0;
                 ui.horizontal(|ui| {
@@ -169,7 +169,7 @@ impl StatusBar {
                             rect.width(),
                         );
                         job.wrap.max_rows = 1;
-                        let galley = ui.fonts(|fonts| fonts.layout_job(job));
+                        let galley = ui.ctx().fonts_mut(|fonts| fonts.layout_job(job));
                         let pos = egui::pos2(rect.left(), rect.center().y - galley.size().y / 2.0);
                         ui.painter().with_clip_rect(rect).galley(pos, galley, color);
                         response.on_hover_text(message);

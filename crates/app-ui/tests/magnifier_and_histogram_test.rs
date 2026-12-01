@@ -1,4 +1,6 @@
 //! Phase 5.1 測試：直方圖即時計算與局部放大鏡狀態與採樣
+#[allow(unused_imports)]
+use app_ui::test_support::{RunTestPass, ShowInRoot};
 
 use app_ui::app::ImageViewerApp;
 use app_ui::panels::HistogramMode;
@@ -17,8 +19,8 @@ fn magnifier_handles_small_and_boundary_viewports() {
         (204.0, 256.0),
         (800.0, 600.0),
     ] {
-        let output = ctx.run(egui::RawInput::default(), |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
+        let output = ctx.run_test_pass(egui::RawInput::default(), |ctx| {
+            egui::CentralPanel::default().show_root(ctx, |ui| {
                 let rect =
                     egui::Rect::from_min_size(egui::pos2(10.0, 10.0), egui::vec2(width, height));
                 app_ui::canvas::MagnifierWidget::render(ui, rect, rect, &img, 4, rect.center());

@@ -135,11 +135,11 @@ impl ImageViewerApp {
         ));
     }
 
-    pub(crate) fn show_photo_toolbar(&mut self, ctx: &egui::Context) {
+    pub(crate) fn show_photo_toolbar(&mut self, ui: &mut egui::Ui) {
         // 日期控制以彈出面板呈現；開關及背景進度都不增減畫布高度。
-        egui::TopBottomPanel::top("photo_browser_toolbar")
-            .exact_height(40.0)
-            .show(ctx, |ui| {
+        egui::Panel::top("photo_browser_toolbar")
+            .exact_size(40.0)
+            .show(ui, |ui| {
                 ui.horizontal(|ui| {
                     if ui
                         .selectable_label(!self.photo_browser.grid_open, "單張")
@@ -150,7 +150,7 @@ impl ImageViewerApp {
                     if ui
                         .add_enabled(
                             self.geometry.is_none(),
-                            egui::SelectableLabel::new(self.photo_browser.grid_open, "縮圖總覽"),
+                            egui::Button::selectable(self.photo_browser.grid_open, "縮圖總覽"),
                         )
                         .clicked()
                     {
@@ -234,13 +234,13 @@ impl ImageViewerApp {
                 if ui
                     .add_enabled(
                         enabled,
-                        egui::SelectableLabel::new(self.playlist.date_filter() == &filter, label),
+                        egui::Button::selectable(self.playlist.date_filter() == &filter, label),
                     )
                     .on_disabled_hover_text("請先完成日期讀取，再選擇無可用日期")
                     .clicked()
                 {
                     self.apply_photo_filter(filter);
-                    ui.close_menu();
+                    ui.close();
                 }
             }
         });
@@ -258,7 +258,7 @@ impl ImageViewerApp {
                 self.photo_browser.error = !valid_day(&self.photo_browser.day);
                 if !self.photo_browser.error {
                     self.apply_photo_filter(DateFilter::Day(self.photo_browser.day.clone()));
-                    ui.close_menu();
+                    ui.close();
                 }
             }
         });
@@ -288,7 +288,7 @@ impl ImageViewerApp {
             self.photo_browser.day = day.clone();
             self.photo_browser.error = false;
             self.apply_photo_filter(DateFilter::Day(day));
-            ui.close_menu();
+            ui.close();
         }
         if self.photo_browser.days.is_empty() {
             ui.weak("尚無可用日期");
@@ -385,6 +385,7 @@ impl ImageViewerApp {
                                         rect.shrink(2.0),
                                         4.0,
                                         egui::Stroke::new(1.5_f32, ThemeColors::ACCENT),
+                                        egui::StrokeKind::Middle,
                                     );
                                 }
                                 let image_rect = Rect::from_min_size(
@@ -413,7 +414,7 @@ impl ImageViewerApp {
                                     width - 16.0,
                                 );
                                 job.wrap.max_rows = 1;
-                                let galley = ui.fonts(|fonts| fonts.layout_job(job));
+                                let galley = ui.ctx().fonts_mut(|fonts| fonts.layout_job(job));
                                 // 限制文字的裁切範圍，長檔名不侵入日期列。
                                 ui.painter()
                                     .with_clip_rect(Rect::from_min_size(
@@ -471,6 +472,8 @@ impl ImageViewerApp {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[allow(unused_imports)]
+    use crate::test_support::{RunTestPass, ShowInRoot};
     fn finish_dates(app: &mut ImageViewerApp) {
         let ctx = egui::Context::default();
         let start = std::time::Instant::now();
@@ -649,7 +652,9 @@ mod tests {
         assert_eq!(app.playlist.date_filter(), &DateFilter::All);
         assert_eq!(app.playlist.current_file(), Some(&b));
         assert_eq!(app.playlist.len(), 2);
-        let output = ctx.run(Default::default(), |ctx| app.show_photo_toolbar(ctx));
+        let output = ctx.run_test_pass(Default::default(), |ctx| {
+            ctx.root_ui(|ui| app.show_photo_toolbar(ui))
+        });
         assert!(
             output
                 .shapes
@@ -817,14 +822,14 @@ mod tests {
         ));
         app.slider_params.brightness = 1.2;
         let draw = |app: &mut ImageViewerApp, events| {
-            ctx.run(
+            ctx.run_test_pass(
                 egui::RawInput {
                     screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(800.0, 600.0))),
                     events,
                     ..Default::default()
                 },
                 |ctx| {
-                    egui::CentralPanel::default().show(ctx, |ui| app.show_photo_grid(ui));
+                    egui::CentralPanel::default().show_root(ctx, |ui| app.show_photo_grid(ui));
                 },
             )
         };
@@ -868,14 +873,14 @@ mod tests {
         for (complete, error) in [(false, false), (true, false), (true, true)] {
             app.photo_browser.completed = complete;
             app.photo_browser.error = error;
-            let _ = ctx.run(
+            let _ = ctx.run_test_pass(
                 egui::RawInput {
                     screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(1000.0, 700.0))),
                     ..Default::default()
                 },
                 |ctx| {
-                    app.show_photo_toolbar(ctx);
-                    egui::CentralPanel::default().show(ctx, |ui| {
+                    ctx.root_ui(|ui| app.show_photo_toolbar(ui));
+                    egui::CentralPanel::default().show_root(ctx, |ui| {
                         heights.push(ui.available_height());
                     });
                 },
@@ -899,7 +904,7 @@ mod tests {
             crate::theme::apply_theme(&ctx);
             ctx.set_pixels_per_point(dpi);
             // DPI 變更須先完成一幀，才以新的邏輯視窗尺寸核對版面。
-            let _ = ctx.run(
+            let _ = ctx.run_test_pass(
                 egui::RawInput {
                     screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(800.0, 600.0))),
                     ..Default::default()
@@ -911,15 +916,15 @@ mod tests {
             app.photo_browser.days = vec!["2025-01-02".into()];
             let mut heights = Vec::new();
             let mut draw = |app: &mut ImageViewerApp, events| {
-                ctx.run(
+                ctx.run_test_pass(
                     egui::RawInput {
                         screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(800.0, 600.0))),
                         events,
                         ..Default::default()
                     },
                     |ctx| {
-                        app.show_photo_toolbar(ctx);
-                        egui::CentralPanel::default().show(ctx, |ui| {
+                        ctx.root_ui(|ui| app.show_photo_toolbar(ui));
+                        egui::CentralPanel::default().show_root(ctx, |ui| {
                             heights.push(ui.available_height());
                         });
                     },

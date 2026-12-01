@@ -1,6 +1,6 @@
 //! 自訂現代暗色主題與視覺風格配置
 
-use egui::{Color32, Margin, Rounding, Stroke, Style, Visuals, epaint::Shadow};
+use egui::{Color32, CornerRadius, Margin, Stroke, Style, Visuals, epaint::Shadow};
 
 /// 現代深色系色彩調色盤
 #[allow(dead_code)]
@@ -41,9 +41,10 @@ pub fn setup_custom_fonts(ctx: &egui::Context) {
 
     for (font_name, font_path) in candidate_fonts {
         if let Ok(font_bytes) = std::fs::read(font_path) {
-            fonts
-                .font_data
-                .insert(font_name.to_owned(), egui::FontData::from_owned(font_bytes));
+            fonts.font_data.insert(
+                font_name.to_owned(),
+                std::sync::Arc::new(egui::FontData::from_owned(font_bytes)),
+            );
 
             // 將中文字型置於 Proportional 無襯線字型優先清單最前列
             if let Some(prop) = fonts.families.get_mut(&egui::FontFamily::Proportional) {
@@ -76,35 +77,35 @@ pub fn apply_theme(ctx: &egui::Context) {
     visuals.extreme_bg_color = ThemeColors::BG_CANVAS;
 
     // 圓角設定 (細緻微圓角)
-    let rounding = Rounding::same(6.0);
-    visuals.window_rounding = Rounding::same(8.0);
-    visuals.menu_rounding = Rounding::same(6.0);
+    let corner_radius = CornerRadius::same(6);
+    visuals.window_corner_radius = CornerRadius::same(8);
+    visuals.menu_corner_radius = CornerRadius::same(6);
 
     // 元件外觀 (Widgets)
     visuals.widgets.noninteractive.bg_fill = ThemeColors::BG_WIDGET;
     visuals.widgets.noninteractive.bg_stroke = Stroke::new(1.0_f32, ThemeColors::BORDER);
     visuals.widgets.noninteractive.fg_stroke = Stroke::new(1.0_f32, ThemeColors::TEXT_SECONDARY);
-    visuals.widgets.noninteractive.rounding = rounding;
+    visuals.widgets.noninteractive.corner_radius = corner_radius;
 
     visuals.widgets.inactive.bg_fill = ThemeColors::BG_WIDGET;
     visuals.widgets.inactive.bg_stroke = Stroke::new(1.0_f32, ThemeColors::BORDER);
     visuals.widgets.inactive.fg_stroke = Stroke::new(1.0_f32, ThemeColors::TEXT_PRIMARY);
-    visuals.widgets.inactive.rounding = rounding;
+    visuals.widgets.inactive.corner_radius = corner_radius;
 
     visuals.widgets.hovered.bg_fill = ThemeColors::BG_WIDGET_HOVER;
     visuals.widgets.hovered.bg_stroke = Stroke::new(1.0_f32, ThemeColors::ACCENT_HOVER);
     visuals.widgets.hovered.fg_stroke = Stroke::new(1.0_f32, Color32::WHITE);
-    visuals.widgets.hovered.rounding = rounding;
+    visuals.widgets.hovered.corner_radius = corner_radius;
 
     visuals.widgets.active.bg_fill = ThemeColors::BG_WIDGET_ACTIVE;
     visuals.widgets.active.bg_stroke = Stroke::new(1.5_f32, ThemeColors::ACCENT);
     visuals.widgets.active.fg_stroke = Stroke::new(1.0_f32, Color32::WHITE);
-    visuals.widgets.active.rounding = rounding;
+    visuals.widgets.active.corner_radius = corner_radius;
 
     visuals.widgets.open.bg_fill = ThemeColors::BG_WIDGET_HOVER;
     visuals.widgets.open.bg_stroke = Stroke::new(1.0_f32, ThemeColors::BORDER);
     visuals.widgets.open.fg_stroke = Stroke::new(1.0_f32, Color32::WHITE);
-    visuals.widgets.open.rounding = rounding;
+    visuals.widgets.open.corner_radius = corner_radius;
 
     // 陰影與選取高亮
     visuals.selection.bg_fill = ThemeColors::ACCENT;
@@ -113,12 +114,12 @@ pub fn apply_theme(ctx: &egui::Context) {
     visuals.popup_shadow = Shadow::NONE;
 
     // 間距配置
-    let mut style = Style::clone(&*ctx.style());
+    let mut style = Style::clone(&*ctx.global_style());
     style.spacing.item_spacing = egui::vec2(8.0, 6.0);
-    style.spacing.window_margin = Margin::same(8.0);
+    style.spacing.window_margin = Margin::same(8);
     style.spacing.button_padding = egui::vec2(10.0, 5.0);
     style.spacing.interact_size.y = 26.0;
     style.visuals = visuals;
 
-    ctx.set_style(style);
+    ctx.set_global_style(style);
 }

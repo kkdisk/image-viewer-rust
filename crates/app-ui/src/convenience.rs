@@ -149,22 +149,22 @@ impl ImageViewerApp {
 
     pub(crate) fn show_inspector(
         &mut self,
-        ctx: &egui::Context,
+        ui: &mut egui::Ui,
         action: &mut Option<crate::panels::AdjustmentAction>,
     ) {
         if !self.show_side_panel {
             return;
         }
-        egui::SidePanel::right("side_adjustment_panel")
+        egui::Panel::right("side_adjustment_panel")
             .resizable(true)
-            .default_width(320.0)
-            .width_range(280.0..=440.0)
+            .default_size(320.0)
+            .size_range(280.0..=440.0)
             .frame(
-                egui::Frame::none()
+                egui::Frame::NONE
                     .fill(crate::theme::ThemeColors::BG_PANEL)
-                    .inner_margin(egui::Margin::same(12.0)),
+                    .inner_margin(egui::Margin::same(12)),
             )
-            .show(ctx, |ui| {
+            .show(ui, |ui| {
                 ui.horizontal(|ui| {
                     ui.selectable_value(&mut self.convenience.info_tab, false, "調整");
                     ui.selectable_value(&mut self.convenience.info_tab, true, "資訊");
@@ -213,7 +213,9 @@ impl ImageViewerApp {
         egui::Window::new("圖片資訊（唯讀）")
             .open(&mut open)
             .default_width(320.0)
-            .frame(egui::Frame::window(&ctx.style()).fill(crate::theme::ThemeColors::BG_PANEL))
+            .frame(
+                egui::Frame::window(&ctx.global_style()).fill(crate::theme::ThemeColors::BG_PANEL),
+            )
             .vscroll(true)
             .show(ctx, |ui| self.image_info_contents(ui));
         self.convenience.info_open = open;
@@ -346,6 +348,8 @@ fn format_timestamp(time: Option<SystemTime>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[allow(unused_imports)]
+    use crate::test_support::{RunTestPass, ShowInRoot};
     #[test]
     fn file_info_clipboard_and_utc_dates_are_read_only() {
         let dir = tempfile::tempdir().unwrap();
@@ -359,12 +363,20 @@ mod tests {
         assert_eq!(app.convenience.info.bytes, Some(before.len() as u64));
         let ctx = egui::Context::default();
         app.convenience.info_open = true;
-        let output = ctx.run(Default::default(), |ctx| {
+        let output = ctx.run_test_pass(Default::default(), |ctx| {
             app.show_image_info(ctx);
             app.copy_source_path(ctx);
         });
         assert_eq!(
-            output.platform_output.copied_text,
+            output
+                .platform_output
+                .commands
+                .iter()
+                .find_map(|command| match command {
+                    egui::OutputCommand::CopyText(text) => Some(text.clone()),
+                    _ => None,
+                })
+                .unwrap_or_default(),
             path.display().to_string()
         );
         assert!(!app.has_unsaved_changes());
@@ -515,7 +527,7 @@ mod tests {
                 app.slider_params.brightness = 1.2;
                 let frame = |app: &mut ImageViewerApp, events| {
                     let mut canvas = egui::Rect::NOTHING;
-                    let output = ctx.run(
+                    let output = ctx.run_test_pass(
                         egui::RawInput {
                             screen_rect: Some(egui::Rect::from_min_size(
                                 egui::Pos2::ZERO,
@@ -526,16 +538,16 @@ mod tests {
                             ..Default::default()
                         },
                         |ctx| {
-                            egui::TopBottomPanel::top("test_menu")
-                                .exact_height(30.0)
-                                .show(ctx, |_| {});
-                            egui::TopBottomPanel::bottom("test_footer")
-                                .exact_height(64.0 + strip_height)
-                                .show(ctx, |_| {});
+                            egui::Panel::top("test_menu")
+                                .exact_size(30.0)
+                                .show_root(ctx, |_| {});
+                            egui::Panel::bottom("test_footer")
+                                .exact_size(64.0 + strip_height)
+                                .show_root(ctx, |_| {});
                             let mut action = None;
-                            app.show_inspector(ctx, &mut action);
+                            ctx.root_ui(|ui| app.show_inspector(ui, &mut action));
                             assert_eq!(action, None);
-                            egui::CentralPanel::default().show(ctx, |ui| {
+                            egui::CentralPanel::default().show_root(ctx, |ui| {
                                 canvas = ui.max_rect();
                             });
                         },
@@ -586,7 +598,7 @@ mod tests {
                         .any(|s| text_position(&s.shape, "圖片資訊").is_some())
                 );
                 assert!(
-                    ctx.style().visuals.dark_mode,
+                    ctx.global_style().visuals.dark_mode,
                     "系統淺色模式不能覆蓋深色介面"
                 );
                 app.convenience.info_tab = false;

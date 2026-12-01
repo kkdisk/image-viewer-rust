@@ -1,3 +1,5 @@
+#[allow(unused_imports)]
+use app_ui::test_support::{RunTestPass, ShowInRoot};
 use app_ui::{
     app::ImageViewerApp,
     panels::{DocumentStatus, StatusBar, StatusBarState, ZoomAction},
@@ -96,7 +98,7 @@ fn status_frame(
     events: Vec<egui::Event>,
 ) -> (egui::FullOutput, Option<ZoomAction>) {
     let mut action = None;
-    let output = ctx.run(
+    let output = ctx.run_test_pass(
         egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(
                 egui::Pos2::ZERO,
@@ -106,7 +108,7 @@ fn status_frame(
             ..Default::default()
         },
         |ctx| {
-            action = StatusBar::show(ctx, state);
+            action = ctx.root_ui(|ui| StatusBar::show(ui, state));
         },
     );
     (output, action)
@@ -170,7 +172,7 @@ fn histogram_channels_fit_narrow_panels_and_accept_pointer_selection() {
     app_ui::theme::apply_theme(&ctx);
     let mut mode = HistogramMode::Rgb;
     let mut frame = |events| {
-        ctx.run(
+        ctx.run_test_pass(
             egui::RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(
                     egui::Pos2::ZERO,
@@ -180,7 +182,7 @@ fn histogram_channels_fit_narrow_panels_and_accept_pointer_selection() {
                 ..Default::default()
             },
             |ctx| {
-                egui::CentralPanel::default().show(ctx, |ui| {
+                egui::CentralPanel::default().show_root(ctx, |ui| {
                     HistogramWidget::show(ui, None, &mut mode);
                 });
             },
@@ -235,7 +237,7 @@ fn adjustment_footer_stays_visible_at_minimum_window_size_and_blocks_early_apply
         let mut action = None;
         let mut frame = |events| {
             action = None;
-            ctx.run(
+            ctx.run_test_pass(
                 egui::RawInput {
                     screen_rect: Some(egui::Rect::from_min_size(
                         egui::Pos2::ZERO,
@@ -245,28 +247,30 @@ fn adjustment_footer_stays_visible_at_minimum_window_size_and_blocks_early_apply
                     ..Default::default()
                 },
                 |ctx| {
-                    egui::TopBottomPanel::top("menu_test")
-                        .exact_height(30.0)
-                        .show(ctx, |_| {});
-                    egui::TopBottomPanel::bottom("filmstrip_and_status_test")
-                        .exact_height(185.0)
-                        .show(ctx, |_| {});
-                    AdjustmentPanel::show(
-                        ctx,
-                        &mut AdjustmentPanelState {
-                            white_balance_open: &mut white_balance,
-                            fine_tune_open: &mut fine_tune,
-                            is_open: &mut open,
-                            has_image: true,
-                            params: &mut params,
-                            is_computing: computing,
-                            histogram_data: None,
-                            histogram_mode: &mut mode,
-                            style_strength: &mut strength,
-                            style_thumbnails: None,
-                        },
-                        &mut action,
-                    );
+                    egui::Panel::top("menu_test")
+                        .exact_size(30.0)
+                        .show_root(ctx, |_| {});
+                    egui::Panel::bottom("filmstrip_and_status_test")
+                        .exact_size(185.0)
+                        .show_root(ctx, |_| {});
+                    ctx.root_ui(|ui| {
+                        AdjustmentPanel::show(
+                            ui,
+                            &mut AdjustmentPanelState {
+                                white_balance_open: &mut white_balance,
+                                fine_tune_open: &mut fine_tune,
+                                is_open: &mut open,
+                                has_image: true,
+                                params: &mut params,
+                                is_computing: computing,
+                                histogram_data: None,
+                                histogram_mode: &mut mode,
+                                style_strength: &mut strength,
+                                style_thumbnails: None,
+                            },
+                            &mut action,
+                        )
+                    });
                 },
             )
         };
@@ -296,6 +300,8 @@ fn adjustment_footer_stays_visible_at_minimum_window_size_and_blocks_early_apply
             egui::Event::MouseWheel {
                 unit: egui::MouseWheelUnit::Point,
                 delta: egui::vec2(0.0, -1200.0),
+                phase: egui::TouchPhase::Move,
+                source: egui::MouseWheelSource::Wheel,
                 modifiers: Default::default(),
             },
         ]);
@@ -390,7 +396,7 @@ fn notification_changes_keep_the_canvas_area_stable() {
             let mut frame = |notification| {
                 state.notification = notification;
                 let mut canvas = egui::Rect::NOTHING;
-                let _ = ctx.run(
+                let _ = ctx.run_test_pass(
                     egui::RawInput {
                         screen_rect: Some(egui::Rect::from_min_size(
                             egui::Pos2::ZERO,
@@ -399,8 +405,8 @@ fn notification_changes_keep_the_canvas_area_stable() {
                         ..Default::default()
                     },
                     |ctx| {
-                        StatusBar::show(ctx, &state);
-                        egui::CentralPanel::default().show(ctx, |ui| {
+                        ctx.root_ui(|ui| StatusBar::show(ui, &state));
+                        egui::CentralPanel::default().show_root(ctx, |ui| {
                             canvas = ui.max_rect();
                         });
                     },

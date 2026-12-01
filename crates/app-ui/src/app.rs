@@ -896,14 +896,17 @@ impl ImageViewerApp {
         if self.show_about_dialog
             || self.show_password_dialog
             || (self.duplicate_finder_state.is_open && !self.duplicate_finder_state.viewing_large)
-            || ctx.wants_keyboard_input()
+            || ctx.egui_wants_keyboard_input()
         {
             return;
         }
         for action in actions {
             // 標籤選字不會取得鍵盤焦點；其文字輸出要到 egui 幀結束才產生。
             if matches!(action, Action::CopyImage | Action::CopyPath)
-                && egui::text_selection::LabelSelectionState::load(ctx).has_selection()
+                && ctx
+                    .plugin::<egui::text_selection::LabelSelectionState>()
+                    .lock()
+                    .has_selection()
             {
                 continue;
             }
@@ -966,7 +969,9 @@ impl eframe::App for ImageViewerApp {
         }
     }
 
-    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        // egui 0.37 起面板必須掛在 Ui 上；其餘邏輯沿用 Context。
+        let ctx = &ui.ctx().clone();
         self.poll_image_clipboard(ctx);
         self.poll_presets();
         self.poll_export();
@@ -998,7 +1003,7 @@ impl eframe::App for ImageViewerApp {
             || self.is_document_busy()
             || self.file_actions.confirming_delete
         {
-            self.show_guarded_editor(ctx);
+            self.show_guarded_editor(ui);
             return;
         }
         // 0. 更新視窗標題（帶未儲存星號 *）
@@ -1024,7 +1029,13 @@ impl eframe::App for ImageViewerApp {
         ctx.send_viewport_cmd(egui::ViewportCommand::Title(title));
 
         // 1. 處理全域檔案拖曳放入
-        let dropped_file = ctx.input(|i| i.raw.dropped_files.first().and_then(|d| d.path.clone()));
+        let dropped_file = ctx.input(|i| {
+            i.raw
+                .dropped_files
+                .first()
+                .map(|d| d.path().to_path_buf())
+                .filter(|path| !path.as_os_str().is_empty())
+        });
         if let Some(path) = dropped_file
             && let Err(e) = self.open_file_path(path)
         {
@@ -1037,7 +1048,7 @@ impl eframe::App for ImageViewerApp {
             || self.is_document_busy()
             || self.file_actions.confirming_delete
         {
-            self.show_guarded_editor(ctx);
+            self.show_guarded_editor(ui);
             return;
         }
 
@@ -1095,7 +1106,7 @@ impl eframe::App for ImageViewerApp {
                 magnifier_enabled: &mut self.magnifier_enabled,
             };
 
-            if let Some(action) = MenuBar::show(ctx, &mut menu_state) {
+            if let Some(action) = MenuBar::show(ui, &mut menu_state) {
                 match action {
                     crate::panels::MenuAction::Crop => {
                         self.begin_geometry(crate::geometry_editor::GeometryTool::Crop);
@@ -1217,11 +1228,11 @@ impl eframe::App for ImageViewerApp {
                 || self.is_document_busy()
                 || self.file_actions.confirming_delete
             {
-                self.show_guarded_editor(ctx);
+                self.show_guarded_editor(ui);
                 return;
             }
 
-            self.show_photo_toolbar(ctx);
+            self.show_photo_toolbar(ui);
             let history_details = self.history_details();
             // 6. 底部狀態列
             let (filename, dimensions) = match &self.session {
@@ -1254,7 +1265,7 @@ impl eframe::App for ImageViewerApp {
             };
 
             let zoom_action = StatusBar::show(
-                ctx,
+                ui,
                 &crate::panels::StatusBarState {
                     animated: self.animated_source,
                     filename,
@@ -1281,7 +1292,7 @@ impl eframe::App for ImageViewerApp {
 
             if !self.photo_browser.grid_open {
                 FilmstripPanel::show(
-                    ctx,
+                    ui,
                     &mut self.show_filmstrip,
                     &self.playlist,
                     &mut self.thumbnail_manager,
@@ -1307,14 +1318,14 @@ impl eframe::App for ImageViewerApp {
             }
 
             if self.has_pending_leave() {
-                self.show_guarded_editor(ctx);
+                self.show_guarded_editor(ui);
                 return;
             }
 
             // 8. 側邊微調面板
             let mut adjustment_action = None;
             if !self.photo_browser.grid_open {
-                self.show_inspector(ctx, &mut adjustment_action);
+                self.show_inspector(ui, &mut adjustment_action);
             }
 
             match adjustment_action {
@@ -1341,14 +1352,14 @@ impl eframe::App for ImageViewerApp {
             self.comparison.is_active = false;
         }
         ctx.data_mut(|data| {
-            data.insert_temp(egui::Id::new("crop_active"), self.geometry.is_some())
+            data.insert_temp(egui::Id::unique("crop_active"), self.geometry.is_some())
         });
-        self.show_geometry_editor(ctx);
+        self.show_geometry_editor(ui);
         self.show_export_dialog(ctx);
         // 9. 中央 GPU 加速影像畫布 (支援單圖或雙圖分割對比)
         CentralPanel::default()
-            .frame(egui::Frame::none())
-            .show(ctx, |ui| {
+            .frame(egui::Frame::NONE)
+            .show(ui, |ui| {
                 if self.photo_browser.grid_open && !self.browsing.fullscreen {
                     self.show_photo_grid(ui);
                     return;
@@ -1476,14 +1487,14 @@ impl eframe::App for ImageViewerApp {
                 .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
                 .fixed_size(egui::vec2(380.0, 136.0))
                 .frame(
-                    egui::Frame::window(&ctx.style())
+                    egui::Frame::window(&ctx.global_style())
                         .fill(egui::Color32::from_rgb(26, 26, 32))
                         .stroke(egui::Stroke::new(
                             1.5_f32,
                             crate::theme::ThemeColors::ACCENT,
                         ))
-                        .rounding(egui::Rounding::same(8.0))
-                        .inner_margin(egui::Margin::same(16.0)),
+                        .corner_radius(egui::CornerRadius::same(8))
+                        .inner_margin(egui::Margin::same(16)),
                 )
                 .show(ctx, |ui| {
                     ui.vertical_centered(|ui| {
@@ -1569,6 +1580,8 @@ impl eframe::App for ImageViewerApp {
 #[cfg(test)]
 mod presentation_tests {
     use super::*;
+    #[allow(unused_imports)]
+    use crate::test_support::{RunTestPass, ShowInRoot};
 
     #[test]
     fn folder_open_is_background_guarded_and_remembered() {
@@ -1609,7 +1622,7 @@ mod presentation_tests {
         app.duplicate_finder_state.open_with_dir(None);
         let ctx = egui::Context::default();
         let press = |app: &mut ImageViewerApp, key| {
-            let _ = ctx.run(
+            let _ = ctx.run_test_pass(
                 egui::RawInput {
                     events: vec![egui::Event::Key {
                         key,
@@ -1622,7 +1635,7 @@ mod presentation_tests {
                 },
                 |ctx| app.handle_shortcuts(ctx),
             );
-            let _ = ctx.run(
+            let _ = ctx.run_test_pass(
                 egui::RawInput {
                     events: vec![egui::Event::Key {
                         key,
@@ -1656,7 +1669,7 @@ mod presentation_tests {
         app.browsing.fullscreen = true;
         app.browsing.help = true;
         for expected in [true, false] {
-            let _ = ctx.run(
+            let _ = ctx.run_test_pass(
                 egui::RawInput {
                     events: vec![egui::Event::Key {
                         key: Key::Escape,
@@ -1671,7 +1684,7 @@ mod presentation_tests {
             );
             assert_eq!(app.browsing.fullscreen, expected);
             assert!(!app.browsing.help);
-            let _ = ctx.run(
+            let _ = ctx.run_test_pass(
                 egui::RawInput {
                     events: vec![egui::Event::Key {
                         key: Key::Escape,
@@ -1702,7 +1715,7 @@ mod presentation_tests {
             app.comparison.source = source;
             let start = Instant::now();
             loop {
-                let _ = ctx.run(
+                let _ = ctx.run_test_pass(
                     egui::RawInput {
                         max_texture_side: Some(1024),
                         ..Default::default()
@@ -1767,7 +1780,7 @@ mod presentation_tests {
             app.comparison.source = comparison;
             let start = Instant::now();
             loop {
-                let _ = ctx.run(
+                let _ = ctx.run_test_pass(
                     egui::RawInput {
                         time: Some(time),
                         max_texture_side: Some(1024),
@@ -1831,8 +1844,8 @@ mod presentation_tests {
         app.viewport.zoom = 0.5;
         let ctx = egui::Context::default();
         let mut text = String::new();
-        let _ = ctx.run(Default::default(), |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
+        let _ = ctx.run_test_pass(Default::default(), |ctx| {
+            egui::CentralPanel::default().show_root(ctx, |ui| {
                 ui.text_edit_singleline(&mut text).request_focus();
             });
         });
@@ -1846,7 +1859,7 @@ mod presentation_tests {
                 modifiers: Default::default(),
             })
             .collect();
-        let _ = ctx.run(
+        let _ = ctx.run_test_pass(
             egui::RawInput {
                 events,
                 ..Default::default()
@@ -1862,8 +1875,10 @@ mod presentation_tests {
 #[cfg(test)]
 mod convenience_shortcut_tests {
     use super::*;
+    #[allow(unused_imports)]
+    use crate::test_support::{RunTestPass, ShowInRoot};
     fn key(app: &mut ImageViewerApp, ctx: &egui::Context, key: Key) {
-        let _ = ctx.run(
+        let _ = ctx.run_test_pass(
             egui::RawInput {
                 events: vec![egui::Event::Key {
                     key,
@@ -1898,24 +1913,26 @@ mod convenience_shortcut_tests {
 #[cfg(test)]
 mod image_copy_shortcut_tests {
     use super::*;
+    #[allow(unused_imports)]
+    use crate::test_support::{RunTestPass, ShowInRoot};
     #[test]
     fn 文字欄位取得焦點時不將原生複製事件派送成圖片() {
         let ctx = egui::Context::default();
         // 沒有圖片，測試失敗時也不會觸碰系統剪貼簿。
         let mut app = ImageViewerApp::default();
         let mut text = "選取文字".to_owned();
-        let _ = ctx.run(Default::default(), |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
+        let _ = ctx.run_test_pass(Default::default(), |ctx| {
+            egui::CentralPanel::default().show_root(ctx, |ui| {
                 ui.text_edit_singleline(&mut text).request_focus();
             });
         });
-        let _ = ctx.run(
+        let _ = ctx.run_test_pass(
             egui::RawInput {
                 events: vec![egui::Event::Copy],
                 ..Default::default()
             },
             |ctx| {
-                assert!(ctx.wants_keyboard_input());
+                assert!(ctx.egui_wants_keyboard_input());
                 app.handle_shortcuts(ctx);
             },
         );
@@ -1928,6 +1945,8 @@ mod image_copy_shortcut_tests {
 #[cfg(test)]
 mod selected_label_copy_tests {
     use super::*;
+    #[allow(unused_imports)]
+    use crate::test_support::{RunTestPass, ShowInRoot};
     #[test]
     fn 標籤選字後原生複製只輸出文字且不派送圖片() {
         let ctx = egui::Context::default();
@@ -1935,7 +1954,7 @@ mod selected_label_copy_tests {
         let mut app = ImageViewerApp::default();
         let mut draw = |events| {
             let mut rect = egui::Rect::NOTHING;
-            let output = ctx.run(
+            let output = ctx.run_test_pass(
                 egui::RawInput {
                     screen_rect: Some(egui::Rect::from_min_size(
                         egui::Pos2::ZERO,
@@ -1946,7 +1965,7 @@ mod selected_label_copy_tests {
                 },
                 |ctx| {
                     app.handle_shortcuts(ctx);
-                    egui::CentralPanel::default().show(ctx, |ui| {
+                    egui::CentralPanel::default().show_root(ctx, |ui| {
                         rect = ui
                             .add(egui::Label::new("Canon EOS 80D").selectable(true))
                             .rect;
@@ -1974,10 +1993,19 @@ mod selected_label_copy_tests {
             pressed: false,
             modifiers: Default::default(),
         }]);
-        assert!(!ctx.wants_keyboard_input());
+        assert!(!ctx.egui_wants_keyboard_input());
         let (output, _) = draw(vec![egui::Event::Copy]);
         assert!(
-            !output.platform_output.copied_text.is_empty(),
+            !output
+                .platform_output
+                .commands
+                .iter()
+                .find_map(|command| match command {
+                    egui::OutputCommand::CopyText(text) => Some(text.clone()),
+                    _ => None,
+                })
+                .unwrap_or_default()
+                .is_empty(),
             "測資必須真的選取並複製標籤文字"
         );
         assert!(
@@ -2000,6 +2028,8 @@ pub(crate) struct TestSaveDialog {
 #[cfg(test)]
 mod filter_keyboard_tests {
     use super::*;
+    #[allow(unused_imports)]
+    use crate::test_support::{RunTestPass, ShowInRoot};
 
     fn find_text(shape: &egui::Shape, label: &str) -> Option<egui::Pos2> {
         match shape {
@@ -2016,7 +2046,7 @@ mod filter_keyboard_tests {
         ctx: &egui::Context,
         events: Vec<egui::Event>,
     ) -> egui::FullOutput {
-        ctx.run(
+        ctx.run_test_pass(
             egui::RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(
                     egui::Pos2::ZERO,
@@ -2027,7 +2057,7 @@ mod filter_keyboard_tests {
             },
             |ctx| {
                 let mut action = None;
-                app.show_inspector(ctx, &mut action);
+                ctx.root_ui(|ui| app.show_inspector(ui, &mut action));
                 app.handle_shortcuts(ctx);
             },
         )

@@ -1,4 +1,6 @@
 use app_ui::panels::{DuplicateFinderState, DuplicateGroupUi, DuplicateItemUi};
+#[allow(unused_imports)]
+use app_ui::test_support::{RunTestPass, ShowInRoot};
 use image::{ImageBuffer, Rgba};
 use std::fs;
 
@@ -18,7 +20,7 @@ fn duplicate_frame(
     events: Vec<egui::Event>,
 ) -> (egui::FullOutput, Option<std::path::PathBuf>) {
     let mut path = None;
-    let output = ctx.run(
+    let output = ctx.run_test_pass(
         egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(
                 egui::Pos2::ZERO,

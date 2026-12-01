@@ -1,7 +1,7 @@
 //! 局部放大鏡視窗與像素資訊檢視元件 (Magnifier HUD)
 
 use crate::theme::ThemeColors;
-use egui::{Color32, FontId, Pos2, Rect, Rounding, Stroke, Ui, pos2, vec2};
+use egui::{Color32, CornerRadius, FontId, Pos2, Rect, Stroke, Ui, pos2, vec2};
 
 /// 放大鏡渲染器
 pub struct MagnifierWidget;
@@ -79,13 +79,14 @@ impl MagnifierWidget {
         // 1. 繪製浮動視窗外框與背景陰影
         painter.rect_filled(
             window_rect,
-            Rounding::same(8.0),
+            CornerRadius::same(8),
             Color32::from_black_alpha(235),
         );
         painter.rect_stroke(
             window_rect,
-            Rounding::same(8.0),
+            CornerRadius::same(8),
             Stroke::new(1.0_f32, ThemeColors::BORDER_FOCUS),
+            egui::StrokeKind::Middle,
         );
 
         // 2. 視窗頂部標題列
@@ -112,7 +113,7 @@ impl MagnifierWidget {
         let grid_rect = Rect::from_min_size(grid_min, vec2(grid_area_size, grid_area_size));
         painter.rect_filled(
             grid_rect,
-            Rounding::same(2.0),
+            CornerRadius::same(2),
             Color32::from_rgb(18, 18, 22),
         );
 
@@ -142,6 +143,7 @@ impl MagnifierWidget {
                         cell_rect,
                         0.0,
                         Stroke::new(0.5_f32, Color32::from_black_alpha(70)),
+                        egui::StrokeKind::Middle,
                     );
                 }
 
@@ -151,6 +153,7 @@ impl MagnifierWidget {
                         cell_rect,
                         0.0,
                         Stroke::new(2.0_f32, Color32::from_rgb(0, 229, 255)),
+                        egui::StrokeKind::Middle,
                     );
 
                     // 準星十字線
@@ -177,8 +180,9 @@ impl MagnifierWidget {
         // 外框網格描邊
         painter.rect_stroke(
             grid_rect,
-            Rounding::same(2.0),
+            CornerRadius::same(2),
             Stroke::new(1.0_f32, Color32::from_white_alpha(40)),
+            egui::StrokeKind::Middle,
         );
 
         // 4. 底部色彩資訊列
@@ -195,11 +199,12 @@ impl MagnifierWidget {
             vec2(22.0, 22.0),
         );
         let swatch_color = Color32::from_rgba_unmultiplied(r, g, b, a);
-        painter.rect_filled(swatch_rect, Rounding::same(3.0), swatch_color);
+        painter.rect_filled(swatch_rect, CornerRadius::same(3), swatch_color);
         painter.rect_stroke(
             swatch_rect,
-            Rounding::same(3.0),
+            CornerRadius::same(3),
             Stroke::new(1.0_f32, Color32::from_white_alpha(100)),
+            egui::StrokeKind::Middle,
         );
 
         // 顏色 Hex 碼與 RGBA 標籤

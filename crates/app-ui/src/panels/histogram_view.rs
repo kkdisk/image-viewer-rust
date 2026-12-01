@@ -2,7 +2,7 @@
 
 use crate::theme::ThemeColors;
 use core_image::HistogramData;
-use egui::{Color32, Pos2, Response, RichText, Rounding, Sense, Stroke, Ui, pos2, vec2};
+use egui::{Color32, CornerRadius, Pos2, Response, RichText, Sense, Stroke, Ui, pos2, vec2};
 
 /// 直方圖通道顯示模式
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -90,11 +90,12 @@ impl HistogramWidget {
             let painter = ui.painter_at(rect);
 
             // 背景與邊框
-            painter.rect_filled(rect, Rounding::same(4.0), Color32::from_rgb(18, 18, 22));
+            painter.rect_filled(rect, CornerRadius::same(4), Color32::from_rgb(18, 18, 22));
             painter.rect_stroke(
                 rect,
-                Rounding::same(4.0),
+                CornerRadius::same(4),
                 Stroke::new(1.0_f32, ThemeColors::BORDER),
+                egui::StrokeKind::Middle,
             );
 
             // 輔助網格線 (25%, 50%, 75%)

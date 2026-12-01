@@ -268,14 +268,15 @@ impl ImageViewerApp {
             }
         }
     }
-    pub(crate) fn show_geometry_editor(&mut self, ctx: &egui::Context) {
+    pub(crate) fn show_geometry_editor(&mut self, ui: &mut egui::Ui) {
+        let ctx = &ui.ctx().clone();
         let Some(draft) = &mut self.geometry else {
             return;
         };
         let mut cancel = false;
         let mut apply = false;
         let mut preview = false;
-        egui::TopBottomPanel::top("geometry_editor").show(ctx, |ui| {
+        egui::Panel::top("geometry_editor").show(ui, |ui| {
             ui.heading(if draft.tool == GeometryTool::Crop {
                 "裁切圖片"
             } else {
@@ -439,6 +440,7 @@ impl ImageViewerApp {
             selected,
             0.0,
             egui::Stroke::new(2.0_f32, egui::Color32::WHITE),
+            egui::StrokeKind::Middle,
         );
         let corners = [
             selected.left_top(),
@@ -455,7 +457,7 @@ impl ImageViewerApp {
         }
         let response = ui.interact(
             image_rect.intersect(ui.clip_rect()),
-            egui::Id::new("crop_drag"),
+            egui::Id::unique("crop_drag"),
             egui::Sense::drag(),
         );
         if response.drag_started()
@@ -543,13 +545,15 @@ impl ImageViewerApp {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[allow(unused_imports)]
+    use crate::test_support::{RunTestPass, ShowInRoot};
     fn frame(
         app: &mut ImageViewerApp,
         ctx: &egui::Context,
         rect: egui::Rect,
         events: Vec<egui::Event>,
     ) {
-        let _ = ctx.run(
+        let _ = ctx.run_test_pass(
             egui::RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(
                     egui::Pos2::ZERO,
@@ -559,7 +563,8 @@ mod tests {
                 ..Default::default()
             },
             |ctx| {
-                egui::CentralPanel::default().show(ctx, |ui| app.draw_crop_overlay(ui, Some(rect)));
+                egui::CentralPanel::default()
+                    .show_root(ctx, |ui| app.draw_crop_overlay(ui, Some(rect)));
             },
         );
     }

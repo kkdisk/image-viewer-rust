@@ -146,9 +146,9 @@ impl DisplayTexture {
             .input(|input| input.max_texture_side)
             .max(1)
             .min(u32::MAX as usize) as u32;
-        let rect =
-            ctx.data(|data| data.get_temp::<egui::Rect>(egui::Id::new(canvas_id).with("bounds")));
-        let rect = rect.unwrap_or_else(|| ctx.available_rect());
+        let rect = ctx
+            .data(|data| data.get_temp::<egui::Rect>(egui::Id::unique(canvas_id).with("bounds")));
+        let rect = rect.unwrap_or_else(|| ctx.content_rect());
         let density = ctx.pixels_per_point();
         let now = ctx.input(|input| input.time);
         let signature = ViewSignature {
@@ -168,8 +168,9 @@ impl DisplayTexture {
             self.changed_at = now;
         }
         let mut key = display_key(source.dimensions(), view, rect, density, gpu);
-        let interacting = ctx
-            .input(|input| input.pointer.any_down() || input.raw_scroll_delta != egui::Vec2::ZERO);
+        let interacting = ctx.input(|input| {
+            input.pointer.any_down() || crate::canvas::raw_wheel_delta(input) != egui::Vec2::ZERO
+        });
         if interacting {
             self.changed_at = now;
         }
@@ -330,6 +331,8 @@ fn high_quality_key(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[allow(unused_imports)]
+    use crate::test_support::{RunTestPass, ShowInRoot};
     use std::time::{Duration, Instant};
 
     fn frame(
@@ -340,7 +343,7 @@ mod tests {
         view: &viewer_state::ViewportState,
         time: f64,
     ) {
-        let _ = ctx.run(
+        let _ = ctx.run_test_pass(
             egui::RawInput {
                 time: Some(time),
                 max_texture_side: Some(1024),
@@ -520,7 +523,7 @@ mod tests {
         tx.send(ResultImage {
             source: Arc::clone(&source),
             key,
-            color: egui::ColorImage::new([10, 10], egui::Color32::RED),
+            color: egui::ColorImage::filled([10, 10], egui::Color32::RED),
         })
         .unwrap();
         let mut texture = None;
@@ -533,7 +536,7 @@ mod tests {
         tx.send(ResultImage {
             source: Arc::new(RgbaImage::new(4, 4)),
             key: display.requested.as_ref().unwrap().1,
-            color: egui::ColorImage::new([4, 4], egui::Color32::RED),
+            color: egui::ColorImage::filled([4, 4], egui::Color32::RED),
         })
         .unwrap();
         frame(&mut display, &ctx, &source, &mut texture, &view, 0.2);
@@ -610,7 +613,7 @@ mod tests {
                 let view = viewer_state::ViewportState::new();
                 ctx.data_mut(|data| {
                     data.insert_temp(
-                        egui::Id::new("benchmark").with("bounds"),
+                        egui::Id::unique("benchmark").with("bounds"),
                         egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1280.0, 800.0)),
                     )
                 });
@@ -618,7 +621,7 @@ mod tests {
                 let mut frames = Vec::new();
                 while texture.is_none() {
                     let frame_start = Instant::now();
-                    let _ = ctx.run(
+                    let _ = ctx.run_test_pass(
                         egui::RawInput {
                             max_texture_side: Some(8192),
                             ..Default::default()
@@ -661,7 +664,7 @@ mod tests {
         let current = Arc::new(RgbaImage::new(4, 2000));
         let start = Instant::now();
         for source in [&old, &current] {
-            let _ = ctx.run(
+            let _ = ctx.run_test_pass(
                 egui::RawInput {
                     max_texture_side: Some(1024),
                     ..Default::default()
@@ -672,7 +675,7 @@ mod tests {
             );
         }
         while texture.is_none() {
-            let _ = ctx.run(Default::default(), |ctx| {
+            let _ = ctx.run_test_pass(Default::default(), |ctx| {
                 display.sync(ctx, Arc::clone(&current), &mut texture, "test")
             });
             assert!(start.elapsed() < Duration::from_secs(5));

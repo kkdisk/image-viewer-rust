@@ -1,5 +1,5 @@
 use crate::theme::ThemeColors;
-use egui::{Color32, Margin, RichText, Rounding, SidePanel, Stroke, TopBottomPanel, menu};
+use egui::{Color32, CornerRadius, Margin, RichText, Stroke};
 
 pub mod duplicate_dialog;
 pub use duplicate_dialog::{
@@ -73,16 +73,16 @@ pub struct MenuBarState<'a> {
 pub struct MenuBar;
 
 impl MenuBar {
-    pub fn show(ctx: &egui::Context, state: &mut MenuBarState<'_>) -> Option<MenuAction> {
+    pub fn show(ui: &mut egui::Ui, state: &mut MenuBarState<'_>) -> Option<MenuAction> {
         let mut triggered_action = None;
 
-        TopBottomPanel::top("top_menu_bar")
+        egui::Panel::top("top_menu_bar")
             .frame(
-                egui::Frame::none()
+                egui::Frame::NONE
                     .fill(ThemeColors::BG_PANEL)
-                    .inner_margin(Margin::symmetric(10.0, 4.0)),
+                    .inner_margin(Margin::symmetric(10, 4)),
             )
-            .show(ctx, |ui| {
+            .show(ui, |ui| {
                 // 自訂頂部選單列專屬樣式：高對比清晰文字、平時透明底、平滑懸停底色
                 let menu_style = ui.style_mut();
                 menu_style.visuals.widgets.inactive.bg_fill = Color32::TRANSPARENT;
@@ -97,15 +97,15 @@ impl MenuBar {
                 menu_style.visuals.widgets.open.fg_stroke = Stroke::new(1.0_f32, Color32::WHITE);
                 menu_style.spacing.button_padding = egui::vec2(8.0, 4.0);
 
-                menu::bar(ui, |ui| {
+                egui::MenuBar::new().ui(ui, |ui| {
                     ui.menu_button("檔案", |ui| {
                         if ui.button("📂 開啟圖片 (Open)...       Ctrl+O").clicked() {
                             triggered_action = Some(MenuAction::Open);
-                            ui.close_menu();
+                            ui.close();
                         }
                         if ui.button("開啟資料夾…").clicked() {
                             triggered_action = Some(MenuAction::OpenFolder);
-                            ui.close_menu();
+                            ui.close();
                         }
                         ui.menu_button("最近開啟", |ui| {
                             if state.recent.is_empty() {
@@ -123,47 +123,47 @@ impl MenuBar {
                                     .clicked()
                                 {
                                     triggered_action = Some(MenuAction::OpenRecent(index));
-                                    ui.close_menu();
+                                    ui.close();
                                 }
                             }
                             if !state.recent.is_empty() {
                                 ui.separator();
                                 if ui.button("清除最近清單").clicked() {
                                     triggered_action = Some(MenuAction::ClearRecent);
-                                    ui.close_menu();
+                                    ui.close();
                                 }
                             }
                         });
                         if ui.button("💾 儲存變更 (Save)          Ctrl+S").clicked() {
                             triggered_action = Some(MenuAction::Save);
-                            ui.close_menu();
+                            ui.close();
                         }
                         if ui
                             .button("📝 另存新檔 (Save As)...  Ctrl+Shift+S")
                             .clicked()
                         {
                             triggered_action = Some(MenuAction::SaveAs);
-                            ui.close_menu();
+                            ui.close();
                         }
                         if ui.button("匯出副本…").clicked() {
                             triggered_action = Some(MenuAction::Export);
-                            ui.close_menu();
+                            ui.close();
                         }
                         ui.separator();
                         if ui.button("❌ 結束 (Exit)").clicked() {
                             triggered_action = Some(MenuAction::Exit);
-                            ui.close_menu();
+                            ui.close();
                         }
                     });
 
                     ui.menu_button("編輯", |ui| {
                         if ui.button("裁切圖片…").clicked() {
                             triggered_action = Some(MenuAction::Crop);
-                            ui.close_menu();
+                            ui.close();
                         }
                         if ui.button("變更圖片尺寸…").clicked() {
                             triggered_action = Some(MenuAction::Resize);
-                            ui.close_menu();
+                            ui.close();
                         }
                         for (label, transform) in [
                             ("順時針旋轉 90 度", crate::convenience::Transform::Clockwise),
@@ -176,7 +176,7 @@ impl MenuBar {
                         ] {
                             if ui.button(label).clicked() {
                                 triggered_action = Some(MenuAction::Transform(transform));
-                                ui.close_menu();
+                                ui.close();
                             }
                         }
                         if ui
@@ -191,11 +191,11 @@ impl MenuBar {
                             .clicked()
                         {
                             triggered_action = Some(MenuAction::CopyImage);
-                            ui.close_menu();
+                            ui.close();
                         }
                         if ui.button("複製來源路徑       Ctrl+Shift+C").clicked() {
                             triggered_action = Some(MenuAction::CopyPath);
-                            ui.close_menu();
+                            ui.close();
                         }
                         let undo_btn = ui.add_enabled(
                             state.can_undo,
@@ -203,7 +203,7 @@ impl MenuBar {
                         );
                         if undo_btn.clicked() {
                             triggered_action = Some(MenuAction::Undo);
-                            ui.close_menu();
+                            ui.close();
                         }
 
                         let redo_btn = ui.add_enabled(
@@ -212,7 +212,7 @@ impl MenuBar {
                         );
                         if redo_btn.clicked() {
                             triggered_action = Some(MenuAction::Redo);
-                            ui.close_menu();
+                            ui.close();
                         }
                     });
 
@@ -228,17 +228,17 @@ impl MenuBar {
                                     .clicked()
                                 {
                                     triggered_action = Some(MenuAction::Sampling(mode));
-                                    ui.close_menu();
+                                    ui.close();
                                 }
                             }
                         });
                         if ui.button("重新整理並重載（F5）").clicked() {
                             triggered_action = Some(MenuAction::Refresh);
-                            ui.close_menu();
+                            ui.close();
                         }
                         if ui.button("開始／停止幻燈片（空白鍵）").clicked() {
                             triggered_action = Some(MenuAction::Slideshow);
-                            ui.close_menu();
+                            ui.close();
                         }
                         ui.menu_button("幻燈片選項", |ui| {
                             for seconds in [2, 3, 5, 10] {
@@ -267,7 +267,7 @@ impl MenuBar {
                         });
                         if ui.button("移至回收桶（Delete）").clicked() {
                             triggered_action = Some(MenuAction::Delete);
-                            ui.close_menu();
+                            ui.close();
                         }
                         if ui
                             .selectable_label(state.confirm_delete, "刪除前確認")
@@ -277,11 +277,11 @@ impl MenuBar {
                         }
                         if ui.button("圖片資訊（唯讀）").clicked() {
                             triggered_action = Some(MenuAction::Info);
-                            ui.close_menu();
+                            ui.close();
                         }
                         if ui.button("全螢幕（F11）").clicked() {
                             triggered_action = Some(MenuAction::Fullscreen);
-                            ui.close_menu();
+                            ui.close();
                         }
                         ui.menu_button("排序", |ui| {
                             for (mode, label) in [
@@ -302,7 +302,7 @@ impl MenuBar {
                                             mode,
                                             ..state.sort
                                         }));
-                                    ui.close_menu();
+                                    ui.close();
                                 }
                             }
                             let mut descending = state.sort.descending;
@@ -328,18 +328,18 @@ impl MenuBar {
                         ui.separator();
                         if ui.button("🔍 100% 原始尺寸 (1)").clicked() {
                             triggered_action = Some(MenuAction::Reset100);
-                            ui.close_menu();
+                            ui.close();
                         }
                         if ui.button("📐 符合視窗 (0 / F)").clicked() {
                             triggered_action = Some(MenuAction::ResetFit);
-                            ui.close_menu();
+                            ui.close();
                         }
                     });
 
                     ui.menu_button("工具", |ui| {
                         if ui.button("匯入調色預設集…").clicked() {
                             triggered_action = Some(MenuAction::ImportPreset);
-                            ui.close_menu();
+                            ui.close();
                         }
                         if ui
                             .button("匯出調色預設集…")
@@ -349,7 +349,7 @@ impl MenuBar {
                             .clicked()
                         {
                             triggered_action = Some(MenuAction::ExportPreset);
-                            ui.close_menu();
+                            ui.close();
                         }
                         ui.separator();
                         if ui
@@ -357,18 +357,18 @@ impl MenuBar {
                             .clicked()
                         {
                             triggered_action = Some(MenuAction::DuplicateFinder);
-                            ui.close_menu();
+                            ui.close();
                         }
                     });
 
                     ui.menu_button("說明", |ui| {
                         if ui.button("快捷鍵說明（F1）").clicked() {
                             triggered_action = Some(MenuAction::Shortcuts);
-                            ui.close_menu();
+                            ui.close();
                         }
                         if ui.button("ℹ 關於 Rust Image Viewer").clicked() {
                             triggered_action = Some(MenuAction::About);
-                            ui.close_menu();
+                            ui.close();
                         }
                     });
                 });
@@ -393,11 +393,11 @@ impl AboutDialog {
             .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
             .fixed_size(egui::vec2(440.0, 340.0))
             .frame(
-                egui::Frame::window(&ctx.style())
+                egui::Frame::window(&ctx.global_style())
                     .fill(ThemeColors::BG_PANEL)
-                    .inner_margin(Margin::same(20.0))
+                    .inner_margin(Margin::same(20))
                     .stroke(Stroke::new(1.0_f32, ThemeColors::BORDER))
-                    .rounding(Rounding::same(8.0)),
+                    .corner_radius(CornerRadius::same(8)),
             )
             .show(ctx, |ui| {
                 ui.vertical_centered(|ui| {
@@ -529,7 +529,7 @@ pub struct AdjustmentPanel;
 
 impl AdjustmentPanel {
     pub fn show(
-        ctx: &egui::Context,
+        ui: &mut egui::Ui,
         state: &mut AdjustmentPanelState<'_>,
         action: &mut Option<AdjustmentAction>,
     ) {
@@ -537,17 +537,17 @@ impl AdjustmentPanel {
             return;
         }
 
-        SidePanel::right("side_adjustment_panel")
+        egui::Panel::right("side_adjustment_panel")
             .resizable(true)
-            .default_width(300.0)
-            .min_width(240.0)
-            .max_width(420.0)
+            .default_size(300.0)
+            .min_size(240.0)
+            .max_size(420.0)
             .frame(
-                egui::Frame::none()
+                egui::Frame::NONE
                     .fill(ThemeColors::BG_PANEL)
-                    .inner_margin(Margin::same(12.0)),
+                    .inner_margin(Margin::same(12)),
             )
-            .show(ctx, |ui| {
+            .show(ui, |ui| {
                 Self::contents(ui, state, action);
             });
     }

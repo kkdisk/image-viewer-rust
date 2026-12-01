@@ -22,7 +22,7 @@
 
 ### 階段 D2：egui／eframe 0.29 → 0.37（建議版號 0.11.0，待授權）
 - 依錯誤類別分批修改：`App::update` → `ui`、`Context::run`／`style`／`screen_rect`、面板 API、`Rounding` → `CornerRadius`、`i8` 邊距、選單、`SelectableLabel`、字型 `Arc<FontData>`、`Id::new` 棄用等。
-- 待決：繪圖後端維持 glow 或改用 wgpu（建議沿用 eframe 0.37 預設並於原生驗收比較）。
+- 決定（2026-12-01）：繪圖後端維持 glow（與 0.10.0 相同）。實測 wgpu 只開 DX12 時下載 zip 增加 63%，glow 增加 26%（新文字排版所致）。
 - 風險：新版文字排版改用 harfrust／fontique，中文字型、側欄寬度與 DPI 版面須重測；發布體積可能增加。
 - 驗收：既有 UI 測試全部通過、Clippy、格式；原生驗收所有面板、快捷鍵、焦點、剪貼簿、拖放、高品質縮放與發布體積。
 

@@ -30,11 +30,12 @@ pub enum LeaveChoice {
 }
 
 impl ImageViewerApp {
-    pub(crate) fn show_guarded_editor(&mut self, ctx: &egui::Context) {
+    pub(crate) fn show_guarded_editor(&mut self, ui: &mut egui::Ui) {
+        let ctx = &ui.ctx().clone();
         // 確認期間凍結編輯控制，僅保留目前圖片與對話框，避免底層操作繞過保護。
         egui::CentralPanel::default()
-            .frame(egui::Frame::none().fill(crate::theme::ThemeColors::BG_CANVAS))
-            .show(ctx, |ui| {
+            .frame(egui::Frame::NONE.fill(crate::theme::ThemeColors::BG_CANVAS))
+            .show(ui, |ui| {
                 if let Some(texture) = &self.texture {
                     ui.centered_and_justified(|ui| {
                         ui.add(
@@ -200,12 +201,12 @@ impl ImageViewerApp {
         if !self.has_pending_leave() {
             return;
         }
-        egui::Area::new(egui::Id::new("unsaved_backdrop"))
+        egui::Area::new(egui::Id::unique("unsaved_backdrop"))
             .order(egui::Order::Foreground)
             .interactable(false)
-            .fixed_pos(ctx.screen_rect().min)
+            .fixed_pos(ctx.content_rect().min)
             .show(ctx, |ui| {
-                let rect = ctx.screen_rect();
+                let rect = ctx.content_rect();
                 ui.allocate_rect(rect, egui::Sense::hover());
                 ui.painter()
                     .rect_filled(rect, 0.0, egui::Color32::from_black_alpha(120));
@@ -213,7 +214,7 @@ impl ImageViewerApp {
         let mut choice = None;
         let mut open = true;
         egui::Window::new("尚有未儲存的變更")
-            .id(egui::Id::new("unsaved_changes_dialog"))
+            .id(egui::Id::unique("unsaved_changes_dialog"))
             .order(egui::Order::Foreground)
             .open(&mut open)
             .collapsible(false)
@@ -261,6 +262,8 @@ impl ImageViewerApp {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[allow(unused_imports)]
+    use crate::test_support::{RunTestPass, ShowInRoot};
     use egui::{Event, PointerButton, Pos2, RawInput};
 
     fn frame(
@@ -268,7 +271,7 @@ mod tests {
         ctx: &egui::Context,
         events: Vec<Event>,
     ) -> egui::FullOutput {
-        ctx.run(
+        ctx.run_test_pass(
             RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(
                     Pos2::ZERO,
@@ -277,7 +280,7 @@ mod tests {
                 events,
                 ..Default::default()
             },
-            |ctx| app.show_guarded_editor(ctx),
+            |ctx| ctx.root_ui(|ui| app.show_guarded_editor(ui)),
         )
     }
 

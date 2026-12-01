@@ -2,7 +2,7 @@
 //! 當開啟帶有密碼保護之 7z 或 zip 壓縮包時，彈出對話框提示使用者輸入密碼進行解密
 
 use crate::theme::ThemeColors;
-use egui::{Color32, Margin, RichText, Rounding, Stroke, TextEdit, Window};
+use egui::{Color32, CornerRadius, Margin, RichText, Stroke, TextEdit, Window};
 use std::path::Path;
 
 /// 密碼對話框操作動作
@@ -60,11 +60,11 @@ impl<'a> ArchivePasswordDialog<'a> {
             .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
             .fixed_size(egui::vec2(380.0, 200.0))
             .frame(
-                egui::Frame::window(&ctx.style())
+                egui::Frame::window(&ctx.global_style())
                     .fill(Color32::from_rgb(26, 26, 30))
                     .stroke(Stroke::new(1.5_f32, ThemeColors::ACCENT))
-                    .rounding(Rounding::same(8.0))
-                    .inner_margin(Margin::same(16.0)),
+                    .corner_radius(CornerRadius::same(8))
+                    .inner_margin(Margin::same(16)),
             )
             .show(ctx, |ui| {
                 ui.vertical(|ui| {
@@ -92,7 +92,7 @@ impl<'a> ArchivePasswordDialog<'a> {
                         let res = ui.add(text_edit);
 
                         // 首次開啟視窗時自動聚焦，避免後續持續搶焦點干擾點擊與 Tab
-                        let focus_key = egui::Id::new("archive_password_dialog_init_focus");
+                        let focus_key = egui::Id::unique("archive_password_dialog_init_focus");
                         let has_focused =
                             ui.data(|d| d.get_temp::<bool>(focus_key)).unwrap_or(false);
                         if !has_focused {
@@ -165,7 +165,7 @@ impl<'a> ArchivePasswordDialog<'a> {
                                     RichText::new("解鎖確認").color(Color32::WHITE).strong(),
                                 )
                                 .fill(ThemeColors::ACCENT)
-                                .rounding(Rounding::same(4.0)),
+                                .corner_radius(CornerRadius::same(4)),
                             );
 
                             let cancel_btn = ui.add_sized(
@@ -174,7 +174,7 @@ impl<'a> ArchivePasswordDialog<'a> {
                                     RichText::new("取消").color(Color32::from_rgb(200, 200, 200)),
                                 )
                                 .fill(Color32::from_rgb(50, 50, 58))
-                                .rounding(Rounding::same(4.0)),
+                                .corner_radius(CornerRadius::same(4)),
                             );
 
                             if confirm_btn.clicked() {
@@ -194,7 +194,7 @@ impl<'a> ArchivePasswordDialog<'a> {
 
         if action != ArchivePasswordAction::None {
             ctx.data_mut(|d| {
-                d.remove_temp::<bool>(egui::Id::new("archive_password_dialog_init_focus"))
+                d.remove_temp::<bool>(egui::Id::unique("archive_password_dialog_init_focus"))
             });
         }
 

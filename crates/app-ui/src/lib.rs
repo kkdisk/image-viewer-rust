@@ -23,6 +23,8 @@ pub mod recent;
 pub mod slideshow;
 pub mod startup;
 pub mod style_thumbnails;
+#[doc(hidden)]
+pub mod test_support;
 pub mod theme;
 pub mod thumbnail_loader;
 

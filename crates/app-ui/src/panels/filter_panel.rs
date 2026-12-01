@@ -125,14 +125,8 @@ fn style_card(
         vec2(width, image_height + CARD_LABEL_HEIGHT),
         Sense::click(),
     );
-    response.widget_info(|| {
-        egui::WidgetInfo::selected(
-            egui::WidgetType::SelectableLabel,
-            true,
-            selected,
-            id.label(),
-        )
-    });
+    response
+        .widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, selected, id.label()));
     let response = response.on_hover_text(if selected {
         "再點一次取消風格"
     } else {
@@ -175,7 +169,7 @@ fn style_card(
         } else {
             Stroke::new(1.0_f32, ThemeColors::BORDER)
         };
-        painter.rect_stroke(image_rect, 4.0, stroke);
+        painter.rect_stroke(image_rect, 4.0, stroke, egui::StrokeKind::Middle);
     }
     response
 }
@@ -183,6 +177,8 @@ fn style_card(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[allow(unused_imports)]
+    use crate::test_support::{RunTestPass, ShowInRoot};
     use core_image::filters::QuickFixFlags;
 
     struct Harness {
@@ -209,7 +205,7 @@ mod tests {
         fn frame(&mut self, events: Vec<egui::Event>) -> (bool, egui::Rect, egui::FullOutput) {
             let (mut changed, mut used) = (false, egui::Rect::NOTHING);
             let (params, strength) = (&mut self.params, &mut self.strength);
-            let output = self.ctx.run(
+            let output = self.ctx.run_test_pass(
                 egui::RawInput {
                     screen_rect: Some(egui::Rect::from_min_size(
                         egui::Pos2::ZERO,
@@ -220,8 +216,8 @@ mod tests {
                 },
                 |ctx| {
                     egui::CentralPanel::default()
-                        .frame(egui::Frame::none())
-                        .show(ctx, |ui| {
+                        .frame(egui::Frame::NONE)
+                        .show_root(ctx, |ui| {
                             changed = show(ui, params, strength, None);
                             used = ui.min_rect();
                         });

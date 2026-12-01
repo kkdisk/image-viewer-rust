@@ -8,9 +8,23 @@
 - [x] D1：全工作區 259 項通過、10 項忽略；Clippy、格式通過；發布建置 7,758,848 位元組（0.10.0 為 7,450,624）。
 - [x] D1：`cargo audit` 剩 quick-xml 0.30 兩項，經 `cargo tree --target` 確認僅由 Linux 無障礙相依（accesskit_unix → atspi）帶入，Windows 建置不含，D2 後消失；停止維護警告 7 項皆為間接相依。
 - [x] D1：sevenz-rust2 正式建置只開 `aes256`（與 0.10.0 解碼器範圍一致，不擴大不受信任輸入的攻擊面）；`compress`／`util` 僅供測試。
+- [x] D1：提交 `c03ab31` 推送 main，CI #46574888424 通過（未改版號）。
 - [ ] D1：原生驗收（zip／7z 含密碼、EXIF 方向、檔案對話框）（待使用者）。
 - [ ] D1：版號與交付（待授權）。
-- [ ] D2：egui／eframe 0.37 遷移（待 D1 交付後開始）。
+- [x] D2：egui／eframe 0.29 → 0.37 遷移，首輪 148 個編譯錯誤全數處理：
+  - `App::update` → `App::ui`；面板（`TopBottomPanel`／`SidePanel` → `Panel`）改掛在 root `Ui`，`MenuBar`／`StatusBar`／`FilmstripPanel`／`AdjustmentPanel` 與 `show_inspector`／`show_geometry_editor`／`show_photo_toolbar`／`show_guarded_editor` 改收 `&mut Ui`。
+  - `Rounding` → `CornerRadius`、邊距 `i8`、`Frame::NONE`、`rect_stroke` 補 `StrokeKind::Middle`（維持 0.29 筆觸置中）、`global_style`、`content_rect`、`Id::unique`（0.37 的 `Id::new` 本即如此）、`MenuBar::new().ui`、`Button::selectable`、`ui.close()`、`fonts_mut`、`Arc<FontData>`。
+  - 移除的 `raw_scroll_delta` 改由本幀滾輪事件加總（`canvas::raw_wheel_delta`）；拖放檔案改用 `DroppedFile::path()`；標籤選字狀態改讀 `LabelSelectionState` 插件。
+  - 測試：`Context::run` → `run_test_pass`（清空未套用的紋理變更，避免 0.37 除錯斷言）、面板以 `show_root`／`ctx.root_ui` 掛在 root `Ui`；新增 `test_support` 模組。
+- [x] D2：全工作區 259 項通過、10 項忽略；Clippy 零警告、格式通過；`cargo audit` 0 個漏洞（剩 4 項間接相依停止維護警告）。
+- [x] D2：繪圖後端體積量測（exe／zip 位元組；0.10.0 為 7,450,624／3,693,181）：
+  - wgpu 全預設：14,601,216／未量（逼近 15 MB 上限）。
+  - wgpu 只開 DX12＋WGSL：12,807,168／6,031,808。
+  - glow（與 0.10.0 相同後端）：9,720,320／4,649,535。增量主要來自 egui 0.37 新文字排版（harfrust、skrifa、vello_cpu），無法以功能旗標移除。
+  - 工作樹暫採 glow＋eframe 精簡功能（不含系統字型提供者）；glow 下 259 項通過、Clippy、格式、`cargo audit` 0 漏洞（相依 435 個）。
+- [x] D2：使用者決定採 glow 交付（2026-12-01）；wgpu 因體積增幅（zip +63%）不採用。
+- [ ] D2：原生驗收：所有面板與選單、中文字型、側欄寬度與 DPI、快捷鍵與焦點、剪貼簿、拖放、高品質縮放、GPU 相容性（DX12）（待使用者）。
+- [ ] D2：版號與交付（待授權）。
 - [ ] 選配：CI 加入 `cargo audit`（待授權）。
 
 ## 相依套件鎖定版本更新（2026-12-01，使用者授權）

@@ -2,11 +2,25 @@
 
 use crate::theme::ThemeColors;
 use egui::{
-    Color32, FontId, Id, Rect, Response, RichText, Rounding, Sense, Stroke, TextureHandle, Ui,
+    Color32, CornerRadius, FontId, Id, Rect, Response, RichText, Sense, Stroke, TextureHandle, Ui,
     UiBuilder, pos2, vec2,
 };
 use std::path::PathBuf;
 use viewer_state::ViewportState;
+
+/// 本幀未經平滑的滾輪位移（egui 0.37 移除 `InputState::raw_scroll_delta`，改由滾輪事件加總）。
+///
+/// 只用於判斷方向與是否有捲動，不換算行／頁單位。
+pub(crate) fn raw_wheel_delta(input: &egui::InputState) -> egui::Vec2 {
+    input
+        .events
+        .iter()
+        .filter_map(|event| match event {
+            egui::Event::MouseWheel { delta, .. } => Some(*delta),
+            _ => None,
+        })
+        .fold(egui::Vec2::ZERO, |sum, delta| sum + delta)
+}
 
 pub mod magnifier;
 pub use magnifier::MagnifierWidget;
@@ -86,7 +100,7 @@ impl CanvasView {
             let (_resp, img_rect) = Self::render_viewport(
                 ui,
                 rect,
-                Id::new("single_canvas_viewport"),
+                Id::unique("single_canvas_viewport"),
                 state.texture.map(|texture| (texture, state.texture_region)),
                 state.image_dims,
                 state.viewport,
@@ -121,7 +135,7 @@ impl CanvasView {
                 Self::render_viewport(
                     ui,
                     left_rect,
-                    Id::new("left_canvas_viewport"),
+                    Id::unique("left_canvas_viewport"),
                     state
                         .left_texture
                         .map(|texture| (texture, state.left_region)),
@@ -134,7 +148,7 @@ impl CanvasView {
                 let (_resp, img_rect) = Self::render_viewport(
                     ui,
                     right_rect,
-                    Id::new("right_canvas_viewport"),
+                    Id::unique("right_canvas_viewport"),
                     state.texture.map(|texture| (texture, state.texture_region)),
                     state.image_dims,
                     state.viewport,
@@ -146,7 +160,7 @@ impl CanvasView {
                 Self::render_viewport(
                     ui,
                     left_rect,
-                    Id::new("left_canvas_viewport"),
+                    Id::unique("left_canvas_viewport"),
                     state
                         .left_texture
                         .map(|texture| (texture, state.left_region)),
@@ -158,7 +172,7 @@ impl CanvasView {
                 let (_resp, img_rect) = Self::render_viewport(
                     ui,
                     right_rect,
-                    Id::new("right_canvas_viewport"),
+                    Id::unique("right_canvas_viewport"),
                     state.texture.map(|texture| (texture, state.texture_region)),
                     state.image_dims,
                     state.viewport,
@@ -258,12 +272,13 @@ impl CanvasView {
                 image_rect,
                 0.0,
                 Stroke::new(1.0_f32, Color32::from_white_alpha(35)),
+                egui::StrokeKind::Middle,
             );
 
             // 處理滑鼠拖曳平移
             if response.dragged()
                 && !ui.ctx().data(|data| {
-                    data.get_temp::<bool>(Id::new("crop_active"))
+                    data.get_temp::<bool>(Id::unique("crop_active"))
                         .unwrap_or(false)
                 })
             {
@@ -274,7 +289,7 @@ impl CanvasView {
             }
 
             // 處理滑鼠滾輪縮放 (Zoom at cursor)
-            let scroll_delta = ui.input(|i| i.raw_scroll_delta.y);
+            let scroll_delta = ui.input(|i| raw_wheel_delta(i).y);
             if scroll_delta != 0.0 && response.hovered() {
                 let zoom_factor = if scroll_delta > 0.0 { 1.15 } else { 1.0 / 1.15 };
                 let cursor = ui.input(|i| i.pointer.hover_pos()).unwrap_or(rect.center());
@@ -308,7 +323,7 @@ impl CanvasView {
             }
         } else {
             // 空狀態引導介面
-            ui.allocate_new_ui(UiBuilder::new().max_rect(rect), |ui| {
+            ui.scope_builder(UiBuilder::new().max_rect(rect), |ui| {
                 ui.centered_and_justified(|ui| {
                     ui.vertical_centered(|ui| {
                         ui.add_space(rect.height() * 0.35);
@@ -339,13 +354,14 @@ impl CanvasView {
             // 半透明暗色膠囊背景
             painter.rect_filled(
                 badge_rect,
-                Rounding::same(12.0),
+                CornerRadius::same(12),
                 Color32::from_black_alpha(190),
             );
             painter.rect_stroke(
                 badge_rect,
-                Rounding::same(12.0),
+                CornerRadius::same(12),
                 Stroke::new(1.0_f32, ThemeColors::BORDER),
+                egui::StrokeKind::Middle,
             );
             painter.galley(
                 pos2(badge_pos.x + 8.0, badge_pos.y + 4.0),
@@ -370,16 +386,17 @@ impl CanvasView {
         // 懸浮膠囊框背景
         ui.painter().rect_filled(
             hud_rect,
-            Rounding::same(18.0),
+            CornerRadius::same(18),
             Color32::from_black_alpha(220),
         );
         ui.painter().rect_stroke(
             hud_rect,
-            Rounding::same(18.0),
+            CornerRadius::same(18),
             Stroke::new(1.0_f32, ThemeColors::BORDER),
+            egui::StrokeKind::Middle,
         );
 
-        ui.allocate_new_ui(UiBuilder::new().max_rect(hud_rect), |ui| {
+        ui.scope_builder(UiBuilder::new().max_rect(hud_rect), |ui| {
             ui.horizontal_centered(|ui| {
                 ui.add_space(12.0);
 
@@ -472,12 +489,14 @@ impl CanvasView {
 #[cfg(test)]
 mod region_tests {
     use super::*;
+    #[allow(unused_imports)]
+    use crate::test_support::{RunTestPass, ShowInRoot};
     #[test]
     fn cropped_texture_is_drawn_in_full_image_coordinates() {
         let ctx = egui::Context::default();
         let texture = ctx.load_texture(
             "crop",
-            egui::ColorImage::new([4, 4], Color32::WHITE),
+            egui::ColorImage::filled([4, 4], Color32::WHITE),
             Default::default(),
         );
         let region = Rect::from_min_max(pos2(0.25, 0.5), pos2(0.75, 1.0));
@@ -485,17 +504,17 @@ mod region_tests {
         view.auto_fit = false;
         view.zoom = 1.0;
         let mut full = Rect::NOTHING;
-        let output = ctx.run(
+        let output = ctx.run_test_pass(
             egui::RawInput {
                 screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(800.0, 600.0))),
                 ..Default::default()
             },
             |ctx| {
-                egui::CentralPanel::default().show(ctx, |ui| {
+                egui::CentralPanel::default().show_root(ctx, |ui| {
                     full = CanvasView::render_viewport(
                         ui,
                         ui.available_rect_before_wrap(),
-                        Id::new("crop_test"),
+                        Id::unique("crop_test"),
                         Some((&texture, region)),
                         Some((100, 200)),
                         &mut view,

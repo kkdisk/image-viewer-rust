@@ -4,7 +4,7 @@ use crate::playlist::ImagePlaylist;
 use crate::theme::ThemeColors;
 use crate::thumbnail_loader::ThumbnailManager;
 use egui::{Align, Rect, ScrollArea, pos2, vec2};
-use egui::{Margin, RichText, Rounding, Stroke, TopBottomPanel};
+use egui::{CornerRadius, Margin, RichText, Stroke};
 
 /// 底部 Filmstrip 縮圖列容器
 pub struct FilmstripPanel;
@@ -15,7 +15,7 @@ fn fitted_rect(bounds: Rect, image_size: egui::Vec2) -> Rect {
 }
 
 fn selection_changed(ctx: &egui::Context, current: Option<std::path::PathBuf>) -> bool {
-    let key = egui::Id::new("filmstrip_last_selection");
+    let key = egui::Id::unique("filmstrip_last_selection");
     ctx.data_mut(|data| {
         let changed = data.get_temp::<Option<std::path::PathBuf>>(key).as_ref() != Some(&current);
         data.insert_temp(key, current);
@@ -25,7 +25,7 @@ fn selection_changed(ctx: &egui::Context, current: Option<std::path::PathBuf>) -
 
 impl FilmstripPanel {
     pub fn show(
-        ctx: &egui::Context,
+        ui: &mut egui::Ui,
         is_open: &mut bool,
         playlist: &ImagePlaylist,
         thumbnail_mgr: &mut ThumbnailManager,
@@ -36,18 +36,19 @@ impl FilmstripPanel {
         if !*is_open {
             return;
         }
+        let ctx = &ui.ctx().clone();
         let recenter = selection_changed(ctx, playlist.current_file().cloned());
 
-        let panel = TopBottomPanel::bottom("bottom_filmstrip_panel")
+        let panel = egui::Panel::bottom("bottom_filmstrip_panel")
             .resizable(true)
-            .default_height(*height)
-            .height_range(110.0..=220.0)
+            .default_size(*height)
+            .size_range(110.0..=220.0)
             .frame(
-                egui::Frame::none()
+                egui::Frame::NONE
                     .fill(ThemeColors::BG_APP)
-                    .inner_margin(Margin::symmetric(10.0, 6.0)),
+                    .inner_margin(Margin::symmetric(10, 6)),
             )
-            .show(ctx, |ui| {
+            .show(ui, |ui| {
                 // 頂部小工具列
                 ui.horizontal(|ui| {
                     let count_text = if playlist.is_empty() {
@@ -110,7 +111,7 @@ impl FilmstripPanel {
                                     ThemeColors::BG_WIDGET
                                 };
                                 ui.painter()
-                                    .rect_filled(rect, Rounding::same(4.0), bg_color);
+                                    .rect_filled(rect, CornerRadius::same(4), bg_color);
 
                                 // 取得或請求縮圖：僅當可見或處於目前鄰近範圍內時優先向後台發起載入，其餘僅查快取
                                 let is_visible = ui.is_rect_visible(rect);
@@ -153,8 +154,12 @@ impl FilmstripPanel {
                                 } else {
                                     Stroke::new(1.0_f32, ThemeColors::BORDER)
                                 };
-                                ui.painter()
-                                    .rect_stroke(rect, Rounding::same(4.0), border_stroke);
+                                ui.painter().rect_stroke(
+                                    rect,
+                                    CornerRadius::same(4),
+                                    border_stroke,
+                                    egui::StrokeKind::Middle,
+                                );
 
                                 // 點擊卡片切換
                                 if response.clicked() {
@@ -173,6 +178,8 @@ impl FilmstripPanel {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[allow(unused_imports)]
+    use crate::test_support::{RunTestPass, ShowInRoot};
 
     #[test]
     fn thumbnails_preserve_portrait_and_landscape_proportions() {
@@ -204,23 +211,25 @@ mod tests {
         let mut height = 140.0;
         let mut frame = |ctx: &egui::Context, events| {
             let mut top = 0.0;
-            let _ = ctx.run(
+            let _ = ctx.run_test_pass(
                 egui::RawInput {
                     screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(800.0, 600.0))),
                     events,
                     ..Default::default()
                 },
                 |ctx| {
-                    FilmstripPanel::show(
-                        ctx,
-                        &mut true,
-                        &playlist,
-                        &mut manager,
-                        &mut |_| {},
-                        &mut height,
-                        &mut |_| {},
-                    );
-                    top = ctx.available_rect().bottom();
+                    ctx.root_ui(|ui| {
+                        FilmstripPanel::show(
+                            ui,
+                            &mut true,
+                            &playlist,
+                            &mut manager,
+                            &mut |_| {},
+                            &mut height,
+                            &mut |_| {},
+                        );
+                        top = ui.available_rect_before_wrap().bottom();
+                    });
                 },
             );
             top

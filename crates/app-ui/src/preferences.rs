@@ -438,6 +438,8 @@ impl crate::app::ImageViewerApp {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[allow(unused_imports)]
+    use crate::test_support::{RunTestPass, ShowInRoot};
     #[test]
     fn sampling_defaults_to_quality_and_survives_old_settings_roundtrip() {
         let old: Preferences = serde_json::from_str(r#"{"version":2,"magnifier_zoom":8}"#).unwrap();
@@ -650,7 +652,7 @@ mod tests {
             egui::Pos2::ZERO,
             egui::vec2(3840.0, 2160.0),
         ));
-        let _ = ctx.run(input, |ctx| app.update_preferences(ctx));
+        let _ = ctx.run_test_pass(input, |ctx| app.update_preferences(ctx));
         assert_eq!(app.preferences.current.window_size, original);
     }
 
@@ -727,7 +729,7 @@ mod tests {
             egui::Pos2::ZERO,
             egui::vec2(1100.0, 750.0),
         ));
-        let _ = ctx.run(input, |ctx| app.update_preferences(ctx));
+        let _ = ctx.run_test_pass(input, |ctx| app.update_preferences(ctx));
         app.preferences.flush();
         drop(app);
         assert_eq!(

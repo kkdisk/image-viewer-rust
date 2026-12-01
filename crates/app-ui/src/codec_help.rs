@@ -77,6 +77,8 @@ impl ImageViewerApp {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[allow(unused_imports)]
+    use crate::test_support::{RunTestPass, ShowInRoot};
 
     #[test]
     fn 依編碼列出正確的延伸模組且不會叫_avif_安裝_hevc() {
@@ -104,14 +106,14 @@ mod tests {
         let mut app = ImageViewerApp::default();
         app.codec_help = Some(Codec::Hevc);
         // 視窗首幀只量測尺寸，第二幀才有文字形狀。
-        let _ = ctx.run(Default::default(), |ctx| app.show_codec_help(ctx));
-        let output = ctx.run(Default::default(), |ctx| app.show_codec_help(ctx));
+        let _ = ctx.run_test_pass(Default::default(), |ctx| app.show_codec_help(ctx));
+        let output = ctx.run_test_pass(Default::default(), |ctx| app.show_codec_help(ctx));
         assert!(output.shapes.iter().any(|shape| matches!(
             &shape.shape,
             egui::Shape::Text(text) if text.galley.text().contains("HEVC Video Extensions")
         )));
         app.codec_help = None;
-        let output = ctx.run(Default::default(), |ctx| app.show_codec_help(ctx));
+        let output = ctx.run_test_pass(Default::default(), |ctx| app.show_codec_help(ctx));
         assert!(output.shapes.is_empty());
         assert!(app.session.is_none());
     }

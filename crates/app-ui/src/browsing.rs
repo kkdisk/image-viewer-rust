@@ -230,9 +230,9 @@ impl ImageViewerApp {
             if let Some(moved) = self.browsing.moved
                 && moved.elapsed() < Duration::from_secs(2)
             {
-                egui::Area::new(egui::Id::new("fullscreen_hud"))
+                egui::Area::new(egui::Id::unique("fullscreen_hud"))
                     .order(egui::Order::Foreground)
-                    .fixed_pos(ctx.screen_rect().min + egui::vec2(16.0, 16.0))
+                    .fixed_pos(ctx.content_rect().min + egui::vec2(16.0, 16.0))
                     .show(ctx, |ui| {
                         egui::Frame::popup(ui.style()).show(ui, |ui| {
                             let name = self
@@ -283,6 +283,8 @@ impl ImageViewerApp {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[allow(unused_imports)]
+    use crate::test_support::{RunTestPass, ShowInRoot};
     fn contains(shape: &egui::Shape, text: &str) -> bool {
         match shape {
             egui::Shape::Text(shape) => shape.galley.text() == text,
@@ -294,7 +296,7 @@ mod tests {
     fn fullscreen_hud_expires_without_changing_panel_preferences() {
         let ctx = egui::Context::default();
         let mut app = ImageViewerApp::default();
-        let output = ctx.run(
+        let output = ctx.run_test_pass(
             egui::RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(
                     egui::Pos2::ZERO,
@@ -313,7 +315,7 @@ mod tests {
                 .contains(&egui::ViewportCommand::Fullscreen(true))
         }));
         app.browsing.moved = Some(Instant::now() - Duration::from_secs(3));
-        let output = ctx.run(Default::default(), |ctx| app.show_browsing_overlay(ctx));
+        let output = ctx.run_test_pass(Default::default(), |ctx| app.show_browsing_overlay(ctx));
         assert!(
             !output
                 .shapes
@@ -325,7 +327,7 @@ mod tests {
     #[test]
     fn shortcut_dispatch_matches_the_help_bindings() {
         let ctx = egui::Context::default();
-        let _ = ctx.run(
+        let _ = ctx.run_test_pass(
             egui::RawInput {
                 events: vec![egui::Event::Key {
                     key: Key::F1,
@@ -369,9 +371,12 @@ mod tests {
                     },
                 ],
             ] {
-                let _ = ctx.run(
+                // egui 0.37 移除 RawInput::modifiers，改以事件告知修飾鍵狀態。
+                let events = std::iter::once(egui::Event::ModifiersChanged(modifiers))
+                    .chain(events)
+                    .collect();
+                let _ = ctx.run_test_pass(
                     egui::RawInput {
-                        modifiers,
                         events,
                         ..Default::default()
                     },

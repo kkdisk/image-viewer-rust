@@ -9,8 +9,8 @@ use std::sync::mpsc::{Receiver, channel};
 use std::thread;
 
 use egui::{
-    Align, Align2, Button, Color32, Frame, Layout, Margin, ProgressBar, Rect, RichText, Rounding,
-    ScrollArea, Stroke, Ui, Window, pos2, vec2,
+    Align, Align2, Button, Color32, CornerRadius, Frame, Layout, Margin, ProgressBar, Rect,
+    RichText, ScrollArea, Stroke, Ui, Window, pos2, vec2,
 };
 use rayon::prelude::*;
 
@@ -583,7 +583,7 @@ impl DuplicateFinderDialog {
         let mut navigate_to_path = None;
         let is_scanning = matches!(state.status, ScanStatus::Scanning { .. });
 
-        let screen_size = ctx.screen_rect().size();
+        let screen_size = ctx.content_rect().size();
         let max_dialog_height = (screen_size.y - 140.0).max(380.0);
         let default_width = (screen_size.x * 0.82).clamp(720.0, 1100.0);
         let default_height = (screen_size.y * 0.62).clamp(400.0, max_dialog_height);
@@ -599,11 +599,11 @@ impl DuplicateFinderDialog {
             .collapsible(false)
             .anchor(Align2::CENTER_CENTER, vec2(0.0, -25.0))
             .frame(
-                Frame::window(&ctx.style())
+                Frame::window(&ctx.global_style())
                     .fill(Color32::from_rgb(28, 30, 36))
-                    .inner_margin(Margin::same(14.0))
+                    .inner_margin(Margin::same(14))
                     .stroke(Stroke::new(1.5_f32, Color32::from_rgb(75, 82, 98)))
-                    .rounding(Rounding::same(10.0)),
+                    .corner_radius(CornerRadius::same(10)),
             )
             .show(ctx, |ui| {
                 // 1. 頂部控制與設定列
@@ -899,7 +899,7 @@ impl DuplicateFinderDialog {
                                             group.max_distance
                                         );
 
-                                        let group_frame = Frame::none()
+                                        let group_frame = Frame::NONE
                                             .fill(if is_active_group {
                                                 Color32::from_rgb(38, 44, 58)
                                             } else {
@@ -913,8 +913,8 @@ impl DuplicateFinderDialog {
                                                     Color32::from_rgb(60, 65, 78)
                                                 },
                                             ))
-                                            .rounding(Rounding::same(6.0))
-                                            .inner_margin(Margin::same(8.0));
+                                            .corner_radius(CornerRadius::same(6))
+                                            .inner_margin(Margin::same(8));
 
                                         group_frame.show(ui, |ui| {
                                             ui.horizontal(|ui| {
@@ -1158,11 +1158,11 @@ impl DuplicateFinderDialog {
                 .anchor(Align2::CENTER_CENTER, vec2(0.0, 0.0))
                 .fixed_size(vec2(380.0, 180.0))
                 .frame(
-                    Frame::window(&ctx.style())
+                    Frame::window(&ctx.global_style())
                         .fill(ThemeColors::BG_PANEL)
                         .stroke(Stroke::new(1.0_f32, Color32::from_rgb(220, 38, 38)))
-                        .rounding(Rounding::same(8.0))
-                        .inner_margin(Margin::same(16.0)),
+                        .corner_radius(CornerRadius::same(8))
+                        .inner_margin(Margin::same(16)),
                 )
                 .show(ctx, |ui| {
                     ui.vertical_centered(|ui| {
@@ -1217,7 +1217,7 @@ impl DuplicateFinderDialog {
         let mut navigate_to_path = None;
         let mut is_open = true;
         Window::new("查重大圖檢視")
-            .id(egui::Id::new("duplicate_large_view_controls"))
+            .id(egui::Id::unique("duplicate_large_view_controls"))
             .open(&mut is_open)
             .default_pos(pos2(16.0, 80.0))
             .resizable(false)
@@ -1294,11 +1294,12 @@ fn render_preview_card(
     let (rect, _) = ui.allocate_exact_size(preview_size, egui::Sense::hover());
 
     ui.painter()
-        .rect_filled(rect, Rounding::same(6.0), ThemeColors::BG_CANVAS);
+        .rect_filled(rect, CornerRadius::same(6), ThemeColors::BG_CANVAS);
     ui.painter().rect_stroke(
         rect,
-        Rounding::same(6.0),
+        CornerRadius::same(6),
         Stroke::new(1.0_f32, ThemeColors::BORDER),
+        egui::StrokeKind::Middle,
     );
 
     if let Some(tex) = state.get_or_load_preview(ctx, &item.path) {

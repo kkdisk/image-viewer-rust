@@ -206,6 +206,8 @@ pub fn show(ui: &mut Ui, curves: &mut CurveSet) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[allow(unused_imports)]
+    use crate::test_support::{RunTestPass, ShowInRoot};
     #[test]
     fn point_drags_keep_endpoints_and_neighbours_ordered_at_multiple_dpi() {
         let mut points = vec![
@@ -257,14 +259,14 @@ mod tests {
             let mut curves = CurveSet::default();
             let mut frame = |events| {
                 let mut graph = Rect::NOTHING;
-                let _ = ctx.run(
+                let _ = ctx.run_test_pass(
                     egui::RawInput {
                         screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(340.0, 600.0))),
                         events,
                         ..Default::default()
                     },
                     |ctx| {
-                        egui::CentralPanel::default().show(ctx, |ui| {
+                        egui::CentralPanel::default().show_root(ctx, |ui| {
                             let id = ui.make_persistent_id("curve_graph");
                             show(ui, &mut curves);
                             if let Some(response) = ctx.read_response(id) {
