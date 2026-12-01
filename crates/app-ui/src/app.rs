@@ -958,7 +958,7 @@ impl ImageViewerApp {
 }
 
 impl eframe::App for ImageViewerApp {
-    fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+    fn on_exit(&mut self) {
         if let Some(error) = self.preferences.finish() {
             rfd::MessageDialog::new()
                 .set_title("無法儲存偏好設定")

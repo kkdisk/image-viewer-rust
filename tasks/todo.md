@@ -30,7 +30,18 @@
 - [x] 提交 f43ed25（圖示與堆疊）、e0f51da（除錯資訊）、69c6746（AGENTS.md）、77600e6（SPEC）推送 main；CI 46612409718、46612910269 皆 quality 通過。發布執行檔 10,460,672 位元組、zip 5,109,959 位元組（emoji 字型約 +0.74 MB），低於 15 MB 上限。
 - [x] 使用者 2026-12-01 決定取消 15,000,000 位元組執行檔硬性門檻：`scripts/package_windows.ps1` 移除檢查、只輸出位元組數；SPEC 第 41 行、WINDOWS_BUILD.md、ROADMAP.md 同步。歷史驗收紀錄維持原文。未提交。
 - [x] 修正 Windows 原子替換偶發「存取被拒」：`document_io_test::cancel_leave_during_save_keeps_current_document` 單獨 200 次失敗 4 次，皆為 os error 5（防毒／索引／OneDrive 短暫開啟目標檔）。新增 `core_image::io::persist_with_retry`／`persist_noclobber_with_retry`，僅對 os error 5／32 重試（10→640 ms，約 1.3 秒），套用於圖片存檔與匯出、偏好設定、調色預設集；新增 `core-image/tests/persist_retry.rs` 3 項。修正後該測試檔 200 次 0 失敗，全工作區 263 項通過、Clippy、格式通過。
-- [ ] 重新評估 wgpu（無體積門檻）：建議 0.12 開分支以 wgpu 全預設後端（DX12＋Vulkan＋GL 備援）實測啟動時間、閒置記憶體與顯存、舊顯示卡／VM／遠端桌面，再決定是否切換（待授權）。
+- [x] 門檻修改提交 5c4aab7 推送 main。v0.11.0 標籤 CI 46618373161 quality／release 成功，Release 草稿已建立（附 zip 5,112,087 位元組與 sha256），待使用者於 GitHub 發布。
+- [ ] wgpu 實測分支 `spike/wgpu`（使用者 2026-12-01 授權）：
+  - [x] eframe 改 `wgpu_no_default_features`，`on_exit` 改無參數；wgpu 依平台編入後端：Windows dx12＋gles、Linux vulkan＋gles、macOS metal（`cargo tree --target` 核對）。
+  - [x] 發布體積：glow 10,463,744；wgpu 全預設 14,855,680；wgpu Windows 精簡（dx12＋gles）13,984,768 位元組。
+  - [x] 本機量測（Intel Iris Xe 內顯、24MP JPEG、`--portable`、閒置 8 秒、各 3 次中位／平均）：
+    - glow：視窗 46–184 ms、載入 466–1070 ms、私有 179–232 MB、共用顯存 51 MB。
+    - wgpu 全預設（選中 Vulkan）：私有 422 MB、共用顯存 326 MB → 不採用。
+    - wgpu 精簡預設（DX12）：視窗 49 ms、載入 782 ms、私有 259 MB、共用顯存 121 MB。
+    - wgpu 精簡強制 GL（模擬備援）：視窗 46 ms、載入 527 ms、私有 178 MB、共用顯存 81 MB；可正常開窗載圖。
+  - [x] 全工作區測試、Clippy、格式：首輪發現 1 項偶發失敗，查明為 main 既有的 Windows 原子替換鎖定問題（已於 main 修正，見上）；本分支 rebase 至 91a67b3 後全工作區 263 項通過、Clippy、格式通過。
+  - [ ] 使用者原生驗收（畫面、縮放、DPI、拖放、剪貼簿）；遠端桌面與 VM 備援實測。
+  - [ ] 決定是否合併（待使用者）。
 - [x] 磁碟：D 槽滿導致連結失敗（LNK1180），`cargo clean` 釋放 64.3 GiB。
 - [x] D2：原生驗收：所有面板與選單、中文字型、側欄寬度與 DPI、快捷鍵與焦點、剪貼簿、拖放、高品質縮放：使用者 2026-12-01 回報本機驗收通過（截圖含 HEIC、EXIF 方向校正、資訊面板、圖示與中文字型正常）。採 glow 後端，DX12 項目不適用。
 - [x] D2：版號與交付：工作區改版 0.11.0，更新 CHANGELOG、README（使用者 2026-12-01 授權提交推送；標籤待授權）。

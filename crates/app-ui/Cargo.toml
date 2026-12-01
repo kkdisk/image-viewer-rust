@@ -17,8 +17,8 @@ core-image = { path = "../core-image" }
 core-archive = { path = "../core-archive" }
 duplicate-finder = { path = "../duplicate-finder" }
 viewer-state = { path = "../viewer-state" }
-# 只開本專案用到的功能：glow（OpenGL）後端與 0.10.0 相同，不含系統字型提供者（theme.rs 自行載入 Windows 字型）與 Linux 視窗系統。
-eframe = { version = "0.37", default-features = false, features = ["accesskit", "clipboard", "default_fonts", "glow", "links"] }
+# 只開本專案用到的功能：wgpu 後端，不含系統字型提供者（theme.rs 自行載入 Windows 字型）與 Linux 視窗系統。
+eframe = { version = "0.37", default-features = false, features = ["accesskit", "clipboard", "default_fonts", "links", "wgpu_no_default_features"] }
 # 0.37 起單色 emoji 字型需明確開啟；未開時選單與面板的圖示會顯示成方框。
 egui = { version = "0.37", features = ["monochrome_emoji_fonts"] }
 image.workspace = true
@@ -35,5 +35,16 @@ tempfile.workspace = true
 tempfile.workspace = true
 zip.workspace = true
 
+# wgpu 依平台只編入需要的後端（resolver 3 只套用目前目標平台的段落）：
+# Windows：DX12，不可用時退回 OpenGL；不含 Vulkan（Iris Xe 實測私有記憶體多約 160 MB）。
 [target.'cfg(windows)'.dependencies]
 arboard = { version = "=3.7.0", default-features = false, features = ["image-data"] }
+wgpu = { version = "30", default-features = false, features = ["dx12", "gles", "parking_lot", "std", "wgsl"] }
+
+# Linux：Vulkan，不可用時退回 OpenGL（EGL）。尚需另開 eframe 的 x11／wayland 才能開窗。
+[target.'cfg(target_os = "linux")'.dependencies]
+wgpu = { version = "30", default-features = false, features = ["gles", "parking_lot", "std", "vulkan", "wgsl"] }
+
+# macOS：Metal。
+[target.'cfg(target_os = "macos")'.dependencies]
+wgpu = { version = "30", default-features = false, features = ["metal", "parking_lot", "std", "wgsl"] }
