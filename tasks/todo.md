@@ -30,6 +30,8 @@
 - [x] 提交 f43ed25（圖示與堆疊）、e0f51da（除錯資訊）、69c6746（AGENTS.md）、77600e6（SPEC）推送 main；CI 46612409718、46612910269 皆 quality 通過。發布執行檔 10,460,672 位元組、zip 5,109,959 位元組（emoji 字型約 +0.74 MB），低於 15 MB 上限。
 - [x] 使用者 2026-12-01 決定取消 15,000,000 位元組執行檔硬性門檻：`scripts/package_windows.ps1` 移除檢查、只輸出位元組數；SPEC 第 41 行、WINDOWS_BUILD.md、ROADMAP.md 同步。歷史驗收紀錄維持原文。未提交。
 - [x] 修正 Windows 原子替換偶發「存取被拒」：`document_io_test::cancel_leave_during_save_keeps_current_document` 單獨 200 次失敗 4 次，皆為 os error 5（防毒／索引／OneDrive 短暫開啟目標檔）。新增 `core_image::io::persist_with_retry`／`persist_noclobber_with_retry`，僅對 os error 5／32 重試（10→640 ms，約 1.3 秒），套用於圖片存檔與匯出、偏好設定、調色預設集；新增 `core-image/tests/persist_retry.rs` 3 項。修正後該測試檔 200 次 0 失敗，全工作區 263 項通過、Clippy、格式通過。
+- [x] 修正提交 1525bc0、.gitignore 91a67b3 快轉合併 main 並推送。
+- [x] 改版 0.11.1（使用者 2026-12-01 授權）：五個套件與鎖定檔升版，更新 CHANGELOG、README。v0.11.0 Release 草稿未發布，保留待使用者處理。
 - [ ] 重新評估 wgpu（無體積門檻）：建議 0.12 開分支以 wgpu 全預設後端（DX12＋Vulkan＋GL 備援）實測啟動時間、閒置記憶體與顯存、舊顯示卡／VM／遠端桌面，再決定是否切換（待授權）。
 - [x] 磁碟：D 槽滿導致連結失敗（LNK1180），`cargo clean` 釋放 64.3 GiB。
 - [x] D2：原生驗收：所有面板與選單、中文字型、側欄寬度與 DPI、快捷鍵與焦點、剪貼簿、拖放、高品質縮放：使用者 2026-12-01 回報本機驗收通過（截圖含 HEIC、EXIF 方向校正、資訊面板、圖示與中文字型正常）。採 glow 後端，DX12 項目不適用。
