@@ -92,13 +92,19 @@ fn golden_samples_match_pyqt6_within_one_level() {
     assert_eq!(doc["width"], img.width());
     assert_eq!(doc["height"], img.height());
 
+    // PyQt6 版統計直方圖時不看 Alpha；Rust 版刻意排除全透明像素（見
+    // `auto_corrections_ignore_fully_transparent_pixels`）。為驗證其餘公式仍與參考實作一致，
+    // 快速修復 LUT 以 Alpha 全設 255 的同一張圖計算，像素管線仍作用於原圖。
+    let mut stats_img = img.clone();
+    stats_img.pixels_mut().for_each(|p| p[3] = 255);
+
     let cases = doc["cases"].as_array().unwrap();
     let mut worst = 0u8;
     assert_eq!(cases.len(), 6 * 4 + 4 + 3);
     for case in cases {
         let name = case["name"].as_str().unwrap();
         let flags = flags_from(case);
-        let quick_fix = QuickFixStage::compute(&img, flags);
+        let quick_fix = QuickFixStage::compute(&stats_img, flags);
         if let Some(lut) = case["quick_lut"].as_str() {
             let expected = decode_base64(lut);
             let actual: Vec<u8> = quick_fix.lut.channels.concat();
@@ -348,14 +354,23 @@ fn clarity_detail_rejects_mismatched_blur() {
 
 #[test]
 fn box_blur_is_close_to_gaussian_and_keeps_alpha() {
+    // 與真高斯比較只用不透明影像（含透明時改走預乘 Alpha 路徑，與直通 RGB 高斯本就不同）。
     let img = RgbaImage::from_fn(120, 80, |x, y| {
         Rgba([
             ((x * 2) % 256) as u8,
             ((y * 3) % 256) as u8,
             if (x / 10 + y / 10) % 2 == 0 { 40 } else { 220 },
-            (x % 256) as u8,
+            255,
         ])
     });
+    let translucent = RgbaImage::from_fn(120, 80, |x, y| {
+        let p = img.get_pixel(x, y);
+        Rgba([p[0], p[1], p[2], (x % 256) as u8])
+    });
+    let blurred = box_blur_rgb(&translucent, 3.0);
+    for (x, y, p) in blurred.enumerate_pixels() {
+        assert_eq!(p[3], translucent.get_pixel(x, y)[3], "預乘路徑 Alpha 保留");
+    }
     let sigma = 3.0;
     let ours = box_blur_rgb(&img, sigma);
     let gauss = image::imageops::blur(&img, sigma);
@@ -521,4 +536,113 @@ fn pipeline_order_is_clarity_then_color_then_curves_and_cache_matches() {
     }
     assert_eq!((cache.quick_fix_runs(), cache.clarity_runs()), (1, 1));
     assert_eq!(cache.retained_bytes(), img.as_raw().len());
+}
+
+/// 主體像素與「隱藏 RGB 任意」的全透明背景組成的測試圖。
+fn subject_on_transparent(hidden: [u8; 3]) -> RgbaImage {
+    RgbaImage::from_fn(64, 48, |x, y| {
+        if (16..48).contains(&x) && (12..36).contains(&y) {
+            Rgba([
+                (60 + x * 3) as u8,
+                (40 + y * 3) as u8,
+                (90 + (x + y)) as u8,
+                255,
+            ])
+        } else {
+            Rgba([hidden[0], hidden[1], hidden[2], 0])
+        }
+    })
+}
+
+#[test]
+fn auto_corrections_ignore_fully_transparent_pixels() {
+    let black = subject_on_transparent([0, 0, 0]);
+    let white = subject_on_transparent([255, 255, 255]);
+    // 只有可見主體參與統計：隱藏 RGB 不同，結果必須相同。
+    assert_eq!(
+        auto_white_balance_gains(&black),
+        auto_white_balance_gains(&white)
+    );
+    for flags in [
+        QuickFixFlags {
+            auto_contrast: true,
+            ..Default::default()
+        },
+        QuickFixFlags {
+            auto_wb: true,
+            auto_contrast: true,
+            ..Default::default()
+        },
+        QuickFixFlags {
+            auto_enhance: true,
+            ..Default::default()
+        },
+    ] {
+        assert_eq!(
+            QuickFixStage::compute(&black, flags),
+            QuickFixStage::compute(&white, flags)
+        );
+    }
+    // 全透明影像沒有可見像素：維持恆等。
+    let empty = RgbaImage::from_pixel(8, 8, Rgba([200, 10, 10, 0]));
+    assert_eq!(auto_white_balance_gains(&empty), [1.0, 1.0, 1.0]);
+}
+
+#[test]
+fn clarity_blur_does_not_bleed_hidden_transparent_color_into_edges() {
+    let black = subject_on_transparent([0, 0, 0]);
+    let white = subject_on_transparent([255, 255, 255]);
+    let (cb, cw) = (apply_clarity(&black), apply_clarity(&white));
+    for (x, y, p) in cb.enumerate_pixels() {
+        if p[3] == 0 {
+            continue;
+        }
+        // 可見像素的清晰度結果不受透明背景隱藏顏色影響（只容許預乘量化誤差）。
+        let q = cw.get_pixel(x, y);
+        for c in 0..3 {
+            assert!(
+                (p[c] as i32 - q[c] as i32).abs() <= 1,
+                "({x},{y}) 通道 {c}：{} vs {}",
+                p[c],
+                q[c]
+            );
+        }
+        assert_eq!(p[3], 255);
+    }
+    // 均勻不透明色塊外圍全透明：邊緣不應產生光暈（輸出與原色差距極小）。
+    let flat = RgbaImage::from_fn(40, 40, |x, y| {
+        if (10..30).contains(&x) && (10..30).contains(&y) {
+            Rgba([128, 128, 128, 255])
+        } else {
+            Rgba([0, 0, 0, 0])
+        }
+    });
+    for p in apply_clarity(&flat).pixels().filter(|p| p[3] == 255) {
+        assert!(p.0[..3].iter().all(|&v| v.abs_diff(128) <= 1), "{p:?}");
+    }
+    // 全不透明影像仍走原本的 8 位元路徑：與舊實作同義（模糊後 Alpha 不變）。
+    let opaque = RgbaImage::from_fn(30, 20, |x, y| {
+        Rgba([(x * 8) as u8, (y * 12) as u8, 77, 255])
+    });
+    assert!(box_blur_rgb(&opaque, 2.0).pixels().all(|p| p[3] == 255));
+}
+
+#[test]
+fn clarity_cache_is_released_when_clarity_is_turned_off() {
+    use core_image::filters::BaseStageCache;
+    let img = golden_image();
+    let mut params = core_image::AdjustmentParams {
+        quick_fix: QuickFixFlags {
+            clarity: true,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let mut cache = BaseStageCache::default();
+    core_image::apply_adjustments_rgba_cached(&img, &params, &mut cache);
+    assert_eq!(cache.retained_bytes(), img.as_raw().len());
+    params.quick_fix.clarity = false;
+    params.temperature = 30;
+    core_image::apply_adjustments_rgba_cached(&img, &params, &mut cache);
+    assert_eq!(cache.retained_bytes(), 0, "關閉清晰度後應釋放其輸出");
 }

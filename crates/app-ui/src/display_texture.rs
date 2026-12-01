@@ -36,9 +36,10 @@ pub(crate) struct DisplayTexture {
     sampling: SamplingMode,
     observed: Option<(Arc<RgbaImage>, ViewSignature)>,
     changed_at: f64,
-    /// 目前來源所屬的文件；同文件同尺寸換來源（預覽、套用、復原）時保留舊紋理直到新紋理完成。
-    document: Option<u64>,
-    requested_document: Option<u64>,
+    /// 目前來源的顯示連續性鍵（文件 id、幾何版面代號）；鍵相同且尺寸相同時換來源
+    /// （調色預覽、套用、復原色彩步驟）保留舊紋理直到新紋理完成。
+    document: Option<(u64, u64)>,
+    requested_document: Option<(u64, u64)>,
     pub region: egui::Rect,
 }
 
@@ -107,8 +108,8 @@ impl DisplayTexture {
     pub fn set_sampling(&mut self, sampling: SamplingMode) {
         self.sampling = sampling;
     }
-    /// 設定下一次同步的來源文件；`None` 代表不保證連續，換來源時立即清空舊紋理。
-    pub fn set_document(&mut self, document: Option<u64>) {
+    /// 設定下一次同步來源的連續性鍵；`None` 代表不保證連續，換來源時立即清空舊紋理。
+    pub fn set_document(&mut self, document: Option<(u64, u64)>) {
         self.document = document;
     }
     #[cfg(test)]
@@ -202,8 +203,9 @@ impl DisplayTexture {
                 .requested
                 .as_ref()
                 .is_some_and(|(image, _)| Arc::ptr_eq(image, &source));
-            // 同一文件、相同尺寸的新來源（調色預覽、套用、復原）沿用舊紋理，避免閃爍「無影像資料」；
-            // 換文件或尺寸改變時立即清空，不顯示錯誤的圖。
+            // 同一文件、同一幾何版面且相同尺寸的新來源（調色預覽、套用、復原色彩步驟）沿用舊紋理，
+            // 避免閃爍「無影像資料」；換文件、幾何改變（含尺寸不變的翻轉、180° 旋轉）
+            // 或尺寸改變時立即清空，不顯示錯誤的圖。
             let continuous = self.document.is_some()
                 && self.document == self.requested_document
                 && self
@@ -365,6 +367,8 @@ mod tests {
                 std::thread::sleep(Duration::from_millis(1));
             }
         };
+        // 清空斷言：不得沿用舊紋理。小圖的背景上傳可能在同一幀內完成，此時已是新紋理也算正確。
+        let id_of = |texture: &Option<egui::TextureHandle>| texture.as_ref().map(|t| t.id());
         let base = Arc::new(RgbaImage::from_pixel(
             64,
             32,
@@ -377,7 +381,7 @@ mod tests {
         ));
         let mut display = DisplayTexture::default();
         let mut texture = None;
-        display.set_document(Some(7));
+        display.set_document(Some((7, 0)));
         wait_ready(&mut display, &base, &mut texture);
         let old = texture.as_ref().unwrap().id();
         // 同文件、同尺寸的預覽：新紋理完成前仍顯示舊紋理，不出現「無影像資料」。
@@ -387,20 +391,39 @@ mod tests {
         assert_ne!(texture.as_ref().unwrap().id(), old);
         // 換文件：立即清空，不把上一張圖當成新圖顯示。
         let other = Arc::new(RgbaImage::from_pixel(64, 32, image::Rgba([1, 2, 3, 255])));
-        display.set_document(Some(8));
+        display.set_document(Some((8, 0)));
+        let old = id_of(&texture);
         frame(&mut display, &ctx, &other, &mut texture, &view, 1.0);
-        assert!(texture.is_none(), "換文件須清空舊紋理");
+        assert!(
+            texture.is_none() || id_of(&texture) != old,
+            "換文件須清空舊紋理"
+        );
         wait_ready(&mut display, &other, &mut texture);
+        // 同文件、同尺寸但幾何版面改變（翻轉、180° 旋轉）：清空，不顯示未翻轉的舊圖。
+        let flipped = Arc::new(RgbaImage::from_pixel(64, 32, image::Rgba([3, 2, 1, 255])));
+        display.set_document(Some((8, 5)));
+        let old = id_of(&texture);
+        frame(&mut display, &ctx, &flipped, &mut texture, &view, 1.0);
+        assert!(
+            texture.is_none() || id_of(&texture) != old,
+            "幾何改變須清空舊紋理"
+        );
+        wait_ready(&mut display, &flipped, &mut texture);
         // 同文件但尺寸改變（裁切）：清空。
         let cropped = Arc::new(RgbaImage::from_pixel(32, 32, image::Rgba([1, 2, 3, 255])));
+        let old = id_of(&texture);
         frame(&mut display, &ctx, &cropped, &mut texture, &view, 1.0);
-        assert!(texture.is_none(), "尺寸改變須清空舊紋理");
+        assert!(
+            texture.is_none() || id_of(&texture) != old,
+            "尺寸改變須清空舊紋理"
+        );
         // 未指定文件（原圖、參考圖）維持舊行為：換來源即清空。
         wait_ready(&mut display, &cropped, &mut texture);
         display.set_document(None);
         let next = Arc::new(RgbaImage::from_pixel(32, 32, image::Rgba([5, 5, 5, 255])));
+        let old = id_of(&texture);
         frame(&mut display, &ctx, &next, &mut texture, &view, 1.0);
-        assert!(texture.is_none());
+        assert!(texture.is_none() || id_of(&texture) != old);
     }
     #[test]
     fn idle_250_percent_uses_cubic_texture_and_pan_resets_timer() {

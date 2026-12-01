@@ -534,7 +534,7 @@ impl ImageViewerApp {
         self.original_display.set_sampling(sampling);
         self.reference_display.set_sampling(sampling);
         if let Some(session) = &self.session {
-            self.active_display.set_document(Some(session.identity().0));
+            self.active_display.set_document(session.display_layout());
             self.active_display.sync_view(
                 ctx,
                 session.active_image(),

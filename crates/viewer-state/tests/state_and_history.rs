@@ -160,3 +160,35 @@ fn test_viewport_zoom_and_pan() {
     assert_eq!(vp2.zoom, vp.zoom);
     assert_eq!(vp2.pan, vp.pan);
 }
+
+#[test]
+fn display_layout_changes_only_on_geometry_steps() {
+    let mut session = EditingSession::new(create_solid_image(8, 8, Rgba([10, 20, 30, 255])), None);
+    let start = session.display_layout().expect("非幾何預覽時有連續性鍵");
+    // 調色預覽與套用：只改色彩，版面不變。
+    session.set_preview_image(
+        Arc::new(create_solid_image(8, 8, Rgba([90, 20, 30, 255]))),
+        AdjustmentParams {
+            brightness: 1.2,
+            ..Default::default()
+        },
+    );
+    assert_eq!(session.display_layout(), Some(start));
+    assert!(session.apply_adjustments());
+    assert_eq!(session.display_layout(), Some(start));
+    // 幾何預覽中不保證連續。
+    session.set_geometry_preview(Arc::new(create_solid_image(8, 8, Rgba([1, 2, 3, 255]))));
+    assert_eq!(session.display_layout(), None);
+    // 尺寸相同的幾何步驟（翻轉）取得新版面。
+    assert!(session.apply_geometry_preview("水平翻轉"));
+    let flipped = session.display_layout().unwrap();
+    assert_ne!(flipped, start);
+    // 復原幾何步驟回到原版面；重做再回到翻轉版面。
+    assert!(session.undo());
+    assert_eq!(session.display_layout(), Some(start));
+    assert!(session.redo());
+    assert_eq!(session.display_layout(), Some(flipped));
+    // 還原至原圖：版面回到初始值。
+    session.revert_to_original();
+    assert_eq!(session.display_layout().map(|k| k.1), Some(0));
+}

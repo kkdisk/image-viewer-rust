@@ -165,8 +165,8 @@ impl AdjustmentDebouncer {
     }
     /// 取消等待與未交付結果，並請工作執行緒釋放階段 A 快取（切圖、套用、取消、重設皆經此處）。
     pub fn cancel_pending(&self) {
-        self.release_cache.store(true, Ordering::SeqCst);
-        let _ = self.wake.try_send(());
+        // 先使舊工作失效並清空佇列，最後才喚醒工作執行緒釋放快取；
+        // 否則執行緒可能在空窗中取走 id 仍有效的舊工作並白算一次。
         self.version.fetch_add(1, Ordering::SeqCst);
         if let Ok(mut slot) = self.pending.lock() {
             *slot = None;
@@ -174,6 +174,8 @@ impl AdjustmentDebouncer {
         if let Ok(mut slot) = self.result.lock() {
             *slot = None;
         }
+        self.release_cache.store(true, Ordering::SeqCst);
+        let _ = self.wake.try_send(());
     }
     pub fn poll(&self) -> Option<AdjustmentResult> {
         let item = self.result.lock().ok()?.take()?;

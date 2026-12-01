@@ -128,7 +128,7 @@ impl ImageViewerApp {
         let session = self.session.as_ref()?;
         let h = session.history();
         Some(format!(
-            "可復原 {} 步／重做 {} 步；影像歷史 {:.1}／{:.0} MiB{}\n未套用預覽 {:.1} MiB；背景中間值、匯出快照與 GPU 未計入，並非程序硬上限。",
+            "可復原 {} 步／重做 {} 步；影像歷史 {:.1}／{:.0} MiB{}\n未套用預覽 {:.1} MiB；濾鏡快取 {:.1} MiB；其餘背景中間值、匯出快照與 GPU 未計入，並非程序硬上限。",
             h.undo_len(),
             h.redo_len(),
             h.retained_bytes() as f64 / 1048576.0,
@@ -139,6 +139,11 @@ impl ImageViewerApp {
                 "（最多 20 步，受預算限制）"
             },
             session.preview_bytes() as f64 / 1048576.0,
+            self.debouncer
+                .stage_stats()
+                .retained_bytes
+                .load(std::sync::atomic::Ordering::SeqCst) as f64
+                / 1048576.0,
         ))
     }
 

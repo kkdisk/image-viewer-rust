@@ -238,6 +238,10 @@ pub fn apply_adjustments_rgba_cached(
     params: &AdjustmentParams,
     cache: &mut crate::filters::BaseStageCache,
 ) -> RgbaImage {
+    if !params.quick_fix.clarity {
+        // 清晰度關閉後不再保留其全解析度輸出（再次開啟時重算一次）。
+        cache.release_clarity();
+    }
     if params.is_identity() {
         return img.clone();
     }

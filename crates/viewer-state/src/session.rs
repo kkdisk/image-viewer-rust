@@ -89,6 +89,13 @@ impl EditingSession {
         (self.id, self.history.current_id())
     }
 
+    /// 顯示連續性鍵：相同鍵代表目前顯示影像與前一張像素位置一一對應（只差色彩）。
+    ///
+    /// 幾何預覽中回傳 `None`，每次換來源都不得沿用舊紋理。
+    pub fn display_layout(&self) -> Option<(u64, u64)> {
+        (!self.geometry_preview).then(|| (self.id, self.history.current_layout()))
+    }
+
     pub fn begin_geometry_draft(&mut self) {
         self.geometry_preview = true;
     }
@@ -156,7 +163,7 @@ impl EditingSession {
             return false;
         }
         if let Some(preview) = self.preview_image.take() {
-            self.history.push(
+            self.history.push_color(
                 preview,
                 if self.adjustment_params.has_filters() {
                     "套用濾鏡與調色"
@@ -190,8 +197,7 @@ impl EditingSession {
     /// 還原回最初開啟時的原圖，並記入歷史
     pub fn revert_to_original(&mut self) {
         self.cancel_adjustments();
-        let orig = self.original_image();
-        self.history.push(orig, "還原至原圖");
+        self.history.push_original("還原至原圖");
     }
 
     /// 復原 (Undo)

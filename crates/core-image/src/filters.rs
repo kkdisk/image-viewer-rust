@@ -385,11 +385,15 @@ impl Histograms {
         self
     }
 
-    /// 統計 RGBA 像素（忽略 Alpha）；`lut` 不為 `None` 時統計套用 LUT 後的真實分佈。
+    /// 統計可見 RGBA 像素（Alpha 為 0 的全透明像素不計入，其 RGB 看不見且常為任意值）；
+    /// `lut` 不為 `None` 時統計套用 LUT 後的真實分佈。
     fn compute(raw: &[u8], lut: Option<&RgbLut>) -> Self {
         raw.par_chunks(4 * 4096)
             .fold(Histograms::empty, |mut hist, chunk| {
                 for pixel in chunk.as_chunks::<4>().0 {
+                    if pixel[3] == 0 {
+                        continue;
+                    }
                     let [r, g, b] = match lut {
                         Some(lut) => lut.map(pixel),
                         None => [pixel[0], pixel[1], pixel[2]],
@@ -458,7 +462,7 @@ pub fn auto_contrast_lut(image: &RgbaImage, low_pct: f64, high_pct: f64) -> RgbL
     contrast_lut_from_histograms(&hist, low_pct, high_pct)
 }
 
-/// 自動白平衡增益：只統計亮度介於 1%–99% 百分位的像素，夾持於 0.70..=1.40。
+/// 自動白平衡增益：只統計亮度介於 1%–99% 百分位的可見像素（略過全透明），夾持於 0.70..=1.40。
 pub fn auto_white_balance_gains(image: &RgbaImage) -> [f64; 3] {
     let hist = Histograms::compute(image.as_raw(), None);
     white_balance_gains_with_luma(image, &hist.luma)
@@ -478,6 +482,9 @@ fn white_balance_gains_with_luma(image: &RgbaImage, luma_hist: &[u32; 256]) -> [
             let mut sum = [0f64; 3];
             let mut count = 0u64;
             for p in chunk.as_chunks::<4>().0 {
+                if p[3] == 0 {
+                    continue;
+                }
                 let l = luma_f32(p[0] as f32, p[1] as f32, p[2] as f32);
                 if l >= lo && l <= hi {
                     sum[0] += p[0] as f64;
@@ -642,42 +649,78 @@ fn box_widths_for_gauss(sigma: f32, passes: usize) -> Vec<usize> {
         .collect()
 }
 
-/// 單列 RGB 框形模糊（邊緣延伸、整數累加四捨五入），Alpha 不變。
-fn box_blur_line(src: &[u8], dst: &mut [u8], len: usize, radius: usize) {
+/// 框形模糊樣本：8 位元（不透明快速路徑）或 16 位元（預乘 Alpha 路徑）。
+trait BlurSample: Copy + Default + Send + Sync {
+    fn widen(self) -> u32;
+    fn narrow(value: u32) -> Self;
+}
+
+impl BlurSample for u8 {
+    #[inline]
+    fn widen(self) -> u32 {
+        self as u32
+    }
+    #[inline]
+    fn narrow(value: u32) -> Self {
+        value as u8
+    }
+}
+
+impl BlurSample for u16 {
+    #[inline]
+    fn widen(self) -> u32 {
+        self as u32
+    }
+    #[inline]
+    fn narrow(value: u32) -> Self {
+        value as u16
+    }
+}
+
+/// 單列框形模糊（邊緣延伸、整數累加四捨五入），只模糊前 `channels` 個通道，其餘通道原樣複製。
+fn box_blur_line<T: BlurSample>(
+    src: &[T],
+    dst: &mut [T],
+    len: usize,
+    radius: usize,
+    channels: usize,
+) {
     let last = len - 1;
     let width = (2 * radius + 1) as u32;
     let half = width / 2;
     let at = |i: isize| i.clamp(0, last as isize) as usize * 4;
-    for c in 0..3 {
+    for c in 0..channels {
         let mut acc: u32 = (-(radius as isize)..=radius as isize)
-            .map(|k| src[at(k) + c] as u32)
+            .map(|k| src[at(k) + c].widen())
             .sum();
         for x in 0..len {
-            dst[x * 4 + c] = ((acc + half) / width) as u8;
+            dst[x * 4 + c] = T::narrow((acc + half) / width);
             let xi = x as isize;
-            acc += src[at(xi + radius as isize + 1) + c] as u32;
-            acc -= src[at(xi - radius as isize) + c] as u32;
+            acc += src[at(xi + radius as isize + 1) + c].widen();
+            acc -= src[at(xi - radius as isize) + c].widen();
         }
     }
-    for x in 0..len {
-        dst[x * 4 + 3] = src[x * 4 + 3];
+    for c in channels..4 {
+        for x in 0..len {
+            dst[x * 4 + c] = src[x * 4 + c];
+        }
     }
 }
 
-fn blur_rows(buf: &mut [u8], row_len: usize, radii: &[usize]) {
+fn blur_rows<T: BlurSample>(buf: &mut [T], row_len: usize, radii: &[usize], channels: usize) {
     buf.par_chunks_exact_mut(row_len * 4).for_each_init(
-        || vec![0u8; row_len * 4],
+        || vec![T::default(); row_len * 4],
         |tmp, row| {
             for &radius in radii {
-                box_blur_line(row, tmp, row_len, radius);
+                box_blur_line(row, tmp, row_len, radius, channels);
                 row.copy_from_slice(tmp);
             }
         },
     );
 }
 
-/// 平行轉置 RGBA 緩衝區（`width × height` → `height × width`），以 16 欄為一塊提升快取命中。
-fn transpose_rgba(src: &[u8], width: usize, height: usize, dst: &mut [u8]) {
+/// 平行轉置四通道緩衝區（`width × height` → `height × width`），以 16 欄為一塊提升快取命中。
+fn transpose_rgba<T: Copy + Send + Sync>(src: &[T], width: usize, height: usize, dst: &mut [T]) {
     const BLOCK: usize = 16;
     dst.par_chunks_mut(height * 4 * BLOCK)
         .enumerate()
@@ -694,9 +737,14 @@ fn transpose_rgba(src: &[u8], width: usize, height: usize, dst: &mut [u8]) {
         });
 }
 
-/// Rayon 平行的三次框形近似高斯模糊，只模糊 RGB（Alpha 原樣保留）。
+/// Rayon 平行的三次框形近似高斯模糊，只模糊 RGB（輸出 Alpha 原樣保留）。
 ///
-/// 暫存峰值為原圖外兩個同尺寸緩衝區（輸出與轉置），須計入資源預算。
+/// 全不透明影像走 8 位元快速路徑；含透明像素時以 16 位元預乘 Alpha 模糊後再除回，
+/// 讓透明像素的隱藏 RGB 不滲入可見邊緣（避免清晰度在透明邊緣產生光暈）。
+/// 模糊後完全透明的區域沿用原像素，使細節量為零。
+///
+/// 暫存峰值：不透明時為原圖外兩個同尺寸緩衝區（輸出與轉置）；含透明時另需兩個雙倍大小的
+/// 16 位元緩衝區，須計入資源預算。
 pub fn box_blur_rgb(image: &RgbaImage, sigma: f32) -> RgbaImage {
     let (width, height) = (image.width() as usize, image.height() as usize);
     if width == 0 || height == 0 || sigma <= 0.0 {
@@ -706,13 +754,54 @@ pub fn box_blur_rgb(image: &RgbaImage, sigma: f32) -> RgbaImage {
         .into_iter()
         .map(|w| w / 2)
         .collect();
-    let mut out = image.as_raw().clone();
-    blur_rows(&mut out, width, &radii);
-    let mut transposed = vec![0u8; out.len()];
-    transpose_rgba(&out, width, height, &mut transposed);
-    blur_rows(&mut transposed, height, &radii);
-    transpose_rgba(&transposed, height, width, &mut out);
+    let raw = image.as_raw();
+    if raw.par_chunks_exact(4).all(|p| p[3] == 255) {
+        let mut out = raw.clone();
+        blur_separable(&mut out, width, height, &radii, 3);
+        return RgbaImage::from_raw(image.width(), image.height(), out)
+            .unwrap_or_else(|| image.clone());
+    }
+    // 預乘：RGB·A 縮放至 0..=65535 的 16 位元範圍（保留 8 位元以上精度），Alpha 放大 257 倍。
+    let mut premul: Vec<u16> = vec![0; raw.len()];
+    premul
+        .par_chunks_exact_mut(4)
+        .zip(raw.par_chunks_exact(4))
+        .for_each(|(dst, p)| {
+            let a = p[3] as u32;
+            for c in 0..3 {
+                dst[c] = ((p[c] as u32 * a * 257 + 127) / 255) as u16;
+            }
+            dst[3] = (a * 257) as u16;
+        });
+    blur_separable(&mut premul, width, height, &radii, 4);
+    let mut out = raw.clone();
+    out.par_chunks_exact_mut(4)
+        .zip(premul.par_chunks_exact(4))
+        .for_each(|(pixel, blur)| {
+            let a = blur[3] as u32;
+            if a == 0 {
+                return;
+            }
+            for c in 0..3 {
+                pixel[c] = ((blur[c] as u32 * 255 + a / 2) / a).min(255) as u8;
+            }
+        });
     RgbaImage::from_raw(image.width(), image.height(), out).unwrap_or_else(|| image.clone())
+}
+
+/// 水平模糊 → 轉置 → 水平模糊 → 轉置回原方向。
+fn blur_separable<T: BlurSample>(
+    buf: &mut [T],
+    width: usize,
+    height: usize,
+    radii: &[usize],
+    channels: usize,
+) {
+    blur_rows(buf, width, radii, channels);
+    let mut transposed = vec![T::default(); buf.len()];
+    transpose_rgba(buf, width, height, &mut transposed);
+    blur_rows(&mut transposed, height, radii, channels);
+    transpose_rgba(&transposed, height, width, buf);
 }
 
 // ---------------------------------------------------------------------------
@@ -755,6 +844,11 @@ impl BaseStageCache {
         self.clarity_runs += 1;
         self.clarity = Some(image.clone());
         image
+    }
+
+    /// 清晰度關閉時釋放其全解析度輸出，避免持續佔用一張影像的記憶體。
+    pub fn release_clarity(&mut self) {
+        self.clarity = None;
     }
 
     /// 累計實際計算快速修復 LUT 的次數（供快取測試）。

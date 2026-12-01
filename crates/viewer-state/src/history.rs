@@ -17,6 +17,10 @@ pub struct HistoryNode {
     pub description: String,
     /// 內部節點流水號，用於精準判斷未存檔 (dirty) 狀態
     pub id: u64,
+    /// 幾何版面代號：只改色彩的步驟沿用前一節點的值，幾何或來源替換時取新值。
+    ///
+    /// 相同代號代表像素位置一一對應，顯示端可據此決定是否沿用舊紋理。
+    pub layout: u64,
 }
 
 /// 記憶體內部 Undo/Redo 歷程管理器
@@ -39,6 +43,7 @@ impl HistoryManager {
             image: Arc::clone(&initial_image),
             description: initial_description.into(),
             id: 0,
+            layout: 0,
         };
 
         Self {
@@ -69,6 +74,11 @@ impl HistoryManager {
 
     pub fn current_id(&self) -> u64 {
         self.current.id
+    }
+
+    /// 目前節點的幾何版面代號（見 [`HistoryNode::layout`]）。
+    pub fn current_layout(&self) -> u64 {
+        self.current.layout
     }
 
     /// 保留影像的配置去重計量，不包含預覽、工作中間值與 GPU。
@@ -132,15 +142,33 @@ impl HistoryManager {
         self.future.len()
     }
 
-    /// 提交新動作：推入歷史並清除 Redo 分支
+    /// 提交新動作：推入歷史並清除 Redo 分支（視為可能改變幾何，取得新版面代號）
     pub fn push(&mut self, image: Arc<RgbaImage>, description: impl Into<String>) {
+        let layout = self.next_id;
+        self.push_node(image, description.into(), layout);
+    }
+
+    /// 提交只改色彩、不移動像素的動作（沿用目前版面代號）
+    pub fn push_color(&mut self, image: Arc<RgbaImage>, description: impl Into<String>) {
+        let layout = self.current.layout;
+        self.push_node(image, description.into(), layout);
+    }
+
+    /// 提交原圖（還原至原圖）：版面代號回到初始節點的值
+    pub fn push_original(&mut self, description: impl Into<String>) {
+        let image = Arc::clone(&self.original);
+        self.push_node(image, description.into(), 0);
+    }
+
+    fn push_node(&mut self, image: Arc<RgbaImage>, description: String, layout: u64) {
         let new_id = self.next_id;
         self.next_id += 1;
 
         let new_node = HistoryNode {
             image,
-            description: description.into(),
+            description,
             id: new_id,
+            layout,
         };
 
         let old_node = std::mem::replace(&mut self.current, new_node);
