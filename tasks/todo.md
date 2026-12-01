@@ -1,3 +1,10 @@
+## 相依套件鎖定版本更新（2026-12-01，使用者授權）
+
+- [x] `cargo update`：73 個套件於相容範圍內更新（tokio 1.54.1、anyhow 1.0.105、serde_json 1.0.154、crc32fast 1.5.6、trash 5.4.0、zstd 1.6.0 等），Cargo.toml 不變。
+- [x] 全工作區 259 項通過、10 項忽略；Clippy、格式通過；發布建置 7,486,976 位元組。
+- [ ] 原生驗收：查重移至資源回收筒、開啟 zip／7z 壓縮檔（待使用者）。
+- [ ] 後續規劃（尚未授權）：zip 9.x 與 sevenz-rust2 評估；egui／eframe 0.37 與 rfd 0.18 一併升級；kamadak-exif 0.6。
+
 ## 0.10.0 程式碼審查修正（2026-12-01，使用者授權修正；PyQt6 版不需刻意保持一致）
 
 來源：審查提交 `3b6e61d` 的 5 項發現。規格更新見 [SPEC_FILTER_PRESETS.md](../docs/SPEC_FILTER_PRESETS.md) 3.2、3.5、4 節。
