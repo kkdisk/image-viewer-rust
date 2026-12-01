@@ -1,3 +1,34 @@
+## 相依套件升級規劃（2026-12-01，使用者授權規劃並執行）
+
+### 背景與盤點
+- 2026-12-01 以 `cargo audit`（cargo-audit 0.23.0）掃描 `main`（`8a28076`）的 Cargo.lock：**9 個已知漏洞**、10 個停止維護警告。
+  - zip 2.6.1：6 個（RUSTSEC-2026-0367／0368／0369／0429／0545／0548，最高 9.1 critical），修正版 ≥ 9.0.5。
+  - sevenz-rust 0.6.1：路徑穿越 RUSTSEC-2026-0245（8.3），**無修正版**，套件已停止維護（RUSTSEC-2026-0246）；後繼為 `sevenz-rust2`。
+  - quick-xml 0.30.0：2 個（RUSTSEC-2026-0194／0195），由 egui 0.29 的 Linux 無障礙相依帶入，Windows 建置不含；egui 升級後消失。
+- 本專案自行逐條解壓並以 `enclosed_name`／`sanitize_archive_path` 防路徑穿越，未呼叫受影響的 `extract()`／`decompress_impl`，實際可利用性低；但解析不受信任的壓縮檔，仍應盡快升級。
+- 探測結果：zip 9 僅 2 處編譯錯誤（`name()` 改回傳 `Result`）；sevenz-rust2 0.27 為 `SevenZReader` → `ArchiveReader`、`Error::other` 改私有；kamadak-exif 0.6 與 rfd 0.18 無需改碼。egui／eframe 0.37 首輪 148 個編譯錯誤，分布於 app-ui 20 個檔案。
+- 發現：eframe 0.29 預設後端為 glow（OpenGL），`cargo tree` 顯示目前未使用 wgpu；規格寫「WGPU 或 Glow」，不違規，但 AGENTS.md「WGPU 硬體加速」的描述不精確。
+
+### 決策
+- 拆成兩階段：安全相關（壓縮檔、EXIF、檔案對話框）先交付；egui 介面重寫風險高，另立版本。
+- egui 直接跳 0.37，不逐版升級：已取得完整錯誤清單，逐版會重複修改同一批程式碼。
+- 不升級：md-5 0.11（無實益）、windows 0.101（WIC／Shell API 穩定，舊版為間接相依）、arboard（已最新）。
+
+### 階段 D1：壓縮檔安全與周邊（建議版號 0.10.1，待授權）
+- zip 2 → 9：檔名解碼失敗改顯示佔位字串，路徑安全仍由 `enclosed_name` 把關。
+- sevenz-rust 0.6 → sevenz-rust2 0.27：功能旗標 `aes256`、`bzip2`、`ppmd`、`deflate`、`compress`、`util`（`compress` 供測試產生 7z）。
+- kamadak-exif 0.5 → 0.6、rfd 0.15 → 0.18。
+- 驗收：全工作區測試與壓縮檔安全測試通過、`cargo audit` 無漏洞（Windows 相關）、Clippy、格式、發布建置；原生驗收開啟 zip／7z（含密碼）、EXIF 方向、開檔／存檔對話框。
+
+### 階段 D2：egui／eframe 0.29 → 0.37（建議版號 0.11.0，待授權）
+- 依錯誤類別分批修改：`App::update` → `ui`、`Context::run`／`style`／`screen_rect`、面板 API、`Rounding` → `CornerRadius`、`i8` 邊距、選單、`SelectableLabel`、字型 `Arc<FontData>`、`Id::new` 棄用等。
+- 待決：繪圖後端維持 glow 或改用 wgpu（建議沿用 eframe 0.37 預設並於原生驗收比較）。
+- 風險：新版文字排版改用 harfrust／fontique，中文字型、側欄寬度與 DPI 版面須重測；發布體積可能增加。
+- 驗收：既有 UI 測試全部通過、Clippy、格式；原生驗收所有面板、快捷鍵、焦點、剪貼簿、拖放、高品質縮放與發布體積。
+
+### 選配：CI 加入 `cargo audit`（待授權）
+- 以預編譯二進位安裝避免拖長 CI；停止維護警告只提示不阻擋。
+
 ## 快速修復與熱門風格濾鏡 0.10.0 規劃（2026-11-30，僅規劃，尚未授權實作）
 
 規格草案：[SPEC_FILTER_PRESETS.md](../docs/SPEC_FILTER_PRESETS.md)。來源為 PyQt6 版 v2.9.0 濾鏡系統（已提交於 `afb4c3c`，2026-11-30 核對工作樹一致）。2026-11-30 核對：兩版白平衡／細部調整係數一致，但本專案每段以 `as u8` 截斷、PyQt6 版最後才四捨五入，新增 D6 處理；`image 0.25.10` 已有 `fast_blur`。對應 ROADMAP F13 自動校正與 F14 鄰域濾鏡子集（僅清晰度）。不新增 crate。

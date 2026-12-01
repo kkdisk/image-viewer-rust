@@ -34,11 +34,11 @@ pub enum ArchiveError {
 
 impl ArchiveError {
     /// 將 sevenz-rust 的 Error 轉換為強型別之 ArchiveError
-    pub fn from_sevenz(err: sevenz_rust::Error, has_password: bool) -> Self {
+    pub fn from_sevenz(err: sevenz_rust2::Error, has_password: bool) -> Self {
         match err {
-            sevenz_rust::Error::PasswordRequired => ArchiveError::PasswordRequired,
-            sevenz_rust::Error::MaybeBadPassword(_) => ArchiveError::InvalidPassword,
-            sevenz_rust::Error::ChecksumVerificationFailed => {
+            sevenz_rust2::Error::PasswordRequired => ArchiveError::PasswordRequired,
+            sevenz_rust2::Error::MaybeBadPassword(_) => ArchiveError::InvalidPassword,
+            sevenz_rust2::Error::ChecksumVerificationFailed => {
                 if has_password {
                     ArchiveError::InvalidPassword
                 } else {
@@ -47,14 +47,14 @@ impl ArchiveError {
                     )
                 }
             }
-            sevenz_rust::Error::NextHeaderCrcMismatch => {
+            sevenz_rust2::Error::NextHeaderCrcMismatch => {
                 if has_password {
                     ArchiveError::InvalidPassword
                 } else {
                     ArchiveError::SevenZ("標頭校驗碼不符合 (Header CRC mismatch)".to_string())
                 }
             }
-            sevenz_rust::Error::Io(e, _) => {
+            sevenz_rust2::Error::Io(e, _) => {
                 let msg = e.to_string().to_lowercase();
                 if msg.contains("password") {
                     ArchiveError::InvalidPassword
@@ -62,7 +62,7 @@ impl ArchiveError {
                     ArchiveError::Io(e)
                 }
             }
-            sevenz_rust::Error::FileOpen(e, _) => ArchiveError::Io(e),
+            sevenz_rust2::Error::FileOpen(e, _) => ArchiveError::Io(e),
             other => {
                 let s = other.to_string();
                 let lower = s.to_lowercase();

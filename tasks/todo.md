@@ -1,3 +1,18 @@
+## 相依套件升級（2026-12-01，使用者授權規劃並執行）
+
+計畫見 plan.md 同名章節。
+
+- [x] 安裝 cargo-audit 0.23.0；`main` 基準 9 個漏洞、10 個停止維護警告。
+- [x] 探測各套件升級的編譯影響；決定拆 D1（安全）與 D2（egui）。
+- [x] D1：zip 9、sevenz-rust2 0.27、kamadak-exif 0.6、rfd 0.18 改碼並通過編譯。
+- [x] D1：全工作區 259 項通過、10 項忽略；Clippy、格式通過；發布建置 7,758,848 位元組（0.10.0 為 7,450,624）。
+- [x] D1：`cargo audit` 剩 quick-xml 0.30 兩項，經 `cargo tree --target` 確認僅由 Linux 無障礙相依（accesskit_unix → atspi）帶入，Windows 建置不含，D2 後消失；停止維護警告 7 項皆為間接相依。
+- [x] D1：sevenz-rust2 正式建置只開 `aes256`（與 0.10.0 解碼器範圍一致，不擴大不受信任輸入的攻擊面）；`compress`／`util` 僅供測試。
+- [ ] D1：原生驗收（zip／7z 含密碼、EXIF 方向、檔案對話框）（待使用者）。
+- [ ] D1：版號與交付（待授權）。
+- [ ] D2：egui／eframe 0.37 遷移（待 D1 交付後開始）。
+- [ ] 選配：CI 加入 `cargo audit`（待授權）。
+
 ## 相依套件鎖定版本更新（2026-12-01，使用者授權）
 
 - [x] `cargo update`：73 個套件於相容範圍內更新（tokio 1.54.1、anyhow 1.0.105、serde_json 1.0.154、crc32fast 1.5.6、trash 5.4.0、zstd 1.6.0 等），Cargo.toml 不變。

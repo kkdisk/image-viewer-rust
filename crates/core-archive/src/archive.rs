@@ -362,7 +362,11 @@ fn extract_zip(
             }
         };
 
-        let entry_name_str = file.name().to_string();
+        // zip 9 起檔名解碼可能失敗；失敗時以佔位字串顯示，路徑安全仍由 enclosed_name 把關。
+        let entry_name_str = file
+            .name()
+            .map(|name| name.into_owned())
+            .unwrap_or_else(|_| String::from("（無法解碼的檔名）"));
         if let Some(cb) = progress {
             cb(ArchiveProgress {
                 current_entry: entry_name_str.clone(),
@@ -378,7 +382,7 @@ fn extract_zip(
             None => {
                 return Err(ArchiveError::PathTraversal(format!(
                     "無效或危險的檔案名稱: {}",
-                    file.name()
+                    entry_name_str
                 )));
             }
         };
@@ -423,10 +427,10 @@ pub fn extract_7z_pure_rust(
     let has_password = password.map(|p| !p.is_empty()).unwrap_or(false);
     let pwd = password
         .filter(|p| !p.is_empty())
-        .map(sevenz_rust::Password::from)
-        .unwrap_or_else(sevenz_rust::Password::empty);
+        .map(sevenz_rust2::Password::from)
+        .unwrap_or_else(sevenz_rust2::Password::empty);
 
-    let mut reader = sevenz_rust::SevenZReader::open(archive_path, pwd)
+    let mut reader = sevenz_rust2::ArchiveReader::open(archive_path, pwd)
         .map_err(|e| ArchiveError::from_sevenz(e, has_password))?;
 
     validate_7z_header(reader.archive(), limits)?;
@@ -442,7 +446,7 @@ pub fn extract_7z_pure_rust(
                 "7Z 壓縮檔條目數超過安全上限 ({})",
                 limits.max_entries
             )));
-            return Err(sevenz_rust::Error::other("條目數超限"));
+            return Err(sevenz_rust2::Error::Other("條目數超限".into()));
         }
 
         let entry_name_str = entry.name().to_string();
@@ -459,7 +463,7 @@ pub fn extract_7z_pure_rust(
             Ok(p) => p,
             Err(e) => {
                 explicit_error = Some(e);
-                return Err(sevenz_rust::Error::other("Path traversal"));
+                return Err(sevenz_rust2::Error::Other("Path traversal".into()));
             }
         };
 
@@ -484,7 +488,7 @@ pub fn extract_7z_pure_rust(
                 entry.name(),
             ) {
                 explicit_error = Some(e);
-                return Err(sevenz_rust::Error::other("解壓超出限制"));
+                return Err(sevenz_rust2::Error::Other("解壓超出限制".into()));
             }
             image_paths.push(file_path);
         } else {
@@ -499,7 +503,7 @@ pub fn extract_7z_pure_rust(
                 entry.name(),
             ) {
                 explicit_error = Some(e);
-                return Err(sevenz_rust::Error::other("非圖片條目解壓超限"));
+                return Err(sevenz_rust2::Error::Other("非圖片條目解壓超限".into()));
             }
         }
 
@@ -517,7 +521,7 @@ pub fn extract_7z_pure_rust(
 }
 
 fn validate_7z_header(
-    archive: &sevenz_rust::Archive,
+    archive: &sevenz_rust2::Archive,
     limits: &ArchiveLimits,
 ) -> Result<(), ArchiveError> {
     if archive.files.len() > limits.max_entries {
@@ -568,7 +572,7 @@ fn extract_native_stream(
     executable: &Path,
     archive_path: &Path,
     password: Option<&str>,
-    archive: &sevenz_rust::Archive,
+    archive: &sevenz_rust2::Archive,
     dest_dir: &Path,
     progress: Option<&ProgressCallback>,
 ) -> Result<Option<Vec<PathBuf>>, ArchiveError> {
@@ -678,9 +682,9 @@ fn extract_7z(
 ) -> Result<(), ArchiveError> {
     let pwd = password
         .filter(|p| !p.is_empty())
-        .map(sevenz_rust::Password::from)
-        .unwrap_or_else(sevenz_rust::Password::empty);
-    let reader = sevenz_rust::SevenZReader::open(archive_path, pwd)
+        .map(sevenz_rust2::Password::from)
+        .unwrap_or_else(sevenz_rust2::Password::empty);
+    let reader = sevenz_rust2::ArchiveReader::open(archive_path, pwd)
         .map_err(|e| ArchiveError::from_sevenz(e, password.is_some_and(|p| !p.is_empty())))?;
     validate_7z_header(reader.archive(), limits)?;
     if let Some(executable) = find_native_7z()
@@ -756,7 +760,7 @@ mod tests {
         );
         let direct_time = started.elapsed();
         let reader =
-            sevenz_rust::SevenZReader::open(&path, sevenz_rust::Password::empty()).unwrap();
+            sevenz_rust2::ArchiveReader::open(&path, sevenz_rust2::Password::empty()).unwrap();
         let native_dest = tempfile::tempdir().unwrap();
         let started = std::time::Instant::now();
         let native = extract_native_stream(
@@ -826,7 +830,7 @@ mod tests {
                     .success()
             );
             let reader =
-                sevenz_rust::SevenZReader::open(&path, sevenz_rust::Password::empty()).unwrap();
+                sevenz_rust2::ArchiveReader::open(&path, sevenz_rust2::Password::empty()).unwrap();
             let dest = tempfile::tempdir().unwrap();
             validate_7z_header(reader.archive(), &ArchiveLimits::default()).unwrap();
             let paths = extract_native_stream(
@@ -879,7 +883,7 @@ mod tests {
         let source = root.path().join("photo.png");
         fs::write(&source, vec![0u8; 1024]).unwrap();
         let path = root.path().join("gallery.7z");
-        sevenz_rust::compress_to_path(&source, &path).unwrap();
+        sevenz_rust2::compress_to_path(&source, &path).unwrap();
         let limits = ArchiveLimits {
             max_entry_bytes: 10,
             ..ArchiveLimits::default()
