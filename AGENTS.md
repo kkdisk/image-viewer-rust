@@ -10,7 +10,7 @@
 
 ## 技術棧 (Tech Stack)
 - **Rust Edition**：2024
-- **GUI 框架**：\gui\ + \frame\ (WGPU 硬體加速)
+- **GUI 框架**：\gui\ + \frame\ 0.37（glow／OpenGL 硬體加速；需支援 macOS 時再評估 wgpu）
 - **平行處理**：\ayon\ (CPU 密集像素運算與批次雜湊)
 - **非同步 I/O**：\	okio\ (背景檔案載入與縮圖佇列)
 - **影像解碼**：\image\ crate、\kamadak-exif\
