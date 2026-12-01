@@ -48,7 +48,7 @@
 
 * **程式語言**：Rust (Edition 2024, MSRV 1.99.1)
   * 2026-10-22 使用者指定工具鏈為 1.99.1，取代原訂但未達成驗證的 1.85 目標。工作區套件繼承 `rust-version`，`rust-toolchain.toml` 與 Windows CI 固定使用 1.99.1。
-* **GUI 框架**：`egui` (0.29+) + `eframe` (支援 WGPU 或 Glow 硬體加速渲染)
+* **GUI 框架**：`egui` (0.37+) + `eframe`（目前使用 Glow／OpenGL 硬體加速渲染；需支援 macOS 時再評估改用 WGPU）
 * **影像處理**：
   * `image` crate (0.25+)：支援 JPEG, PNG, BMP, GIF, TIFF, WebP 編解碼
   * `kamadak-exif`：EXIF 元資料解析與自動 Orientation 校正
