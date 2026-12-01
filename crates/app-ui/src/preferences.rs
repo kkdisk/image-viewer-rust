@@ -179,7 +179,7 @@ fn write_snapshot(path: &Path, settings: &Preferences, closing: bool) -> Result<
     let mut file = tempfile::NamedTempFile::new_in(parent).map_err(|error| error.to_string())?;
     file.write_all(&bytes).map_err(|error| error.to_string())?;
     file.flush().map_err(|error| error.to_string())?;
-    file.persist(path).map_err(|error| error.to_string())?;
+    core_image::io::persist_with_retry(file, path).map_err(|error| error.to_string())?;
     Ok(())
 }
 

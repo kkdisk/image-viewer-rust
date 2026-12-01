@@ -122,9 +122,9 @@ fn write_preset(path: &Path, bytes: &[u8], overwrite: bool) -> Result<(), String
         .and_then(|_| file.flush())
         .map_err(|e| e.to_string())?;
     if overwrite {
-        file.persist(path).map_err(|e| e.to_string())?;
+        core_image::io::persist_with_retry(file, path).map_err(|e| e.to_string())?;
     } else {
-        file.persist_noclobber(path).map_err(|e| e.to_string())?;
+        core_image::io::persist_noclobber_with_retry(file, path).map_err(|e| e.to_string())?;
     }
     Ok(())
 }

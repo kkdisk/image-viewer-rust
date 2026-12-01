@@ -5,7 +5,7 @@ use std::io::{BufReader, BufWriter, Cursor, Seek, SeekFrom, Write};
 use std::path::Path;
 
 use image::{DynamicImage, ImageFormat, ImageReader};
-use tempfile::Builder;
+use tempfile::{Builder, NamedTempFile};
 
 use crate::error::ImageError;
 use crate::exif::{apply_orientation, read_orientation};
@@ -169,9 +169,53 @@ pub fn write_atomic(
         writer.flush()?;
     }
     temp.as_file().sync_all()?;
-    temp.persist(target)
-        .map_err(|error| ImageError::Io(error.error))?;
+    persist_with_retry(temp, target).map_err(ImageError::Io)?;
     Ok(())
+}
+
+/// 替換重試間隔：合計約 1.3 秒，涵蓋防毒、搜尋索引與雲端同步短暫開啟目標檔的時間。
+const PERSIST_RETRY_DELAYS_MS: [u64; 7] = [10, 20, 40, 80, 160, 320, 640];
+
+/// 以暫存檔原子替換目標；Windows 上目標被其他程序短暫開啟時重試。
+///
+/// 防毒、搜尋索引或 OneDrive 等同步程式可能在不允許刪除共用的情況下短暫開啟目標檔，
+/// 此時替換會回傳「存取被拒」（os error 5）或「共用違規」（os error 32）。
+/// 這類錯誤多在數十毫秒內消失，重試後仍失敗才回報；其他錯誤立即回報。
+/// 失敗時目標檔維持原狀，暫存檔隨回傳的錯誤一併刪除。
+pub fn persist_with_retry(temp: NamedTempFile, target: &Path) -> std::io::Result<()> {
+    persist_with(temp, target, |temp, target| temp.persist(target).map(drop))
+}
+
+/// 與 [`persist_with_retry`] 相同，但目標已存在時不覆寫。
+pub fn persist_noclobber_with_retry(temp: NamedTempFile, target: &Path) -> std::io::Result<()> {
+    persist_with(temp, target, |temp, target| {
+        temp.persist_noclobber(target).map(drop)
+    })
+}
+
+fn persist_with(
+    mut temp: NamedTempFile,
+    target: &Path,
+    persist: impl Fn(NamedTempFile, &Path) -> Result<(), tempfile::PersistError>,
+) -> std::io::Result<()> {
+    let mut delays = PERSIST_RETRY_DELAYS_MS.iter();
+    loop {
+        match persist(temp, target) {
+            Ok(()) => return Ok(()),
+            Err(error) => match delays.next() {
+                Some(&delay) if is_transient_lock(&error.error) => {
+                    std::thread::sleep(std::time::Duration::from_millis(delay));
+                    temp = error.file;
+                }
+                _ => return Err(error.error),
+            },
+        }
+    }
+}
+
+/// 只把 Windows 的存取被拒與共用違規視為暫時性鎖定。
+fn is_transient_lock(error: &std::io::Error) -> bool {
+    cfg!(windows) && matches!(error.raw_os_error(), Some(5 | 32))
 }
 
 /// 舊有儲存入口維持格式支援；未知副檔名明確拒絕，JPEG 使用白色背景。
