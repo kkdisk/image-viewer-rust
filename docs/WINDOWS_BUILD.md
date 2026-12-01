@@ -102,7 +102,7 @@ cargo build --release -p app-ui --locked --offline
 cmd.exe /d /c 'call C:\BuildTools\Common7\Tools\VsDevCmd.bat -arch=x64 -host_arch=x64 >nul && cargo test --workspace --locked --offline'
 ```
 
-封裝腳本以 Cargo 中的應用程式版本命名 ZIP，內含 `app-ui.exe`，並另外產生 ZIP 的 SHA-256 檢查碼。執行檔必須小於 15 MB（15,000,000 位元組）；產物放在已忽略的 `dist/`。顯示 MiB 數值時另以 1,048,576 換算，不改變門檻。
+封裝腳本以 Cargo 中的應用程式版本命名 ZIP，內含 `app-ui.exe`，並另外產生 ZIP 的 SHA-256 檢查碼。執行檔體積不設硬性上限（0.11.0 起取消原 15,000,000 位元組門檻），腳本只輸出位元組數供每版記錄；產物放在已忽略的 `dist/`。顯示 MiB 數值時另以 1,048,576 換算。
 
 ### v0.3.1 開發基線（2026-10-22）
 

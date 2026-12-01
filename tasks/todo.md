@@ -28,6 +28,8 @@
 - [x] D2 回歸修正：除錯版 `cargo run -p app-ui` 啟動即 `STATUS_STACK_OVERFLOW`（0xc00000fd）。egui 0.37 未最佳化建置單幀堆疊用量超過 Windows 主執行緒預設 1 MB；將執行檔堆疊調到 8 MB 即正常。新增 `crates/app-ui/build.rs` 以連結器參數設定 8 MB（MSVC `/STACK`、GNU `--stack`），已實測除錯版可正常啟動，Clippy、格式通過。
 - [x] 縮小 target：根 `Cargo.toml` 新增 `[profile.dev] debug = "line-tables-only"` 與 `[profile.dev.package."*"] debug = false`。完整重建全工作區測試＋app-ui 後，target/debug 由 7.0 GB 降為 2.6 GB（PDB 3.1 GB→672 MB、rlib 1.5 GB→638 MB、exe 437→381 MB、incremental 1.5 GB→589 MB），app_ui.pdb 213→46 MB；全工作區 260 項通過。
 - [x] 提交 f43ed25（圖示與堆疊）、e0f51da（除錯資訊）、69c6746（AGENTS.md）、77600e6（SPEC）推送 main；CI 46612409718、46612910269 皆 quality 通過。發布執行檔 10,460,672 位元組、zip 5,109,959 位元組（emoji 字型約 +0.74 MB），低於 15 MB 上限。
+- [x] 使用者 2026-12-01 決定取消 15,000,000 位元組執行檔硬性門檻：`scripts/package_windows.ps1` 移除檢查、只輸出位元組數；SPEC 第 41 行、WINDOWS_BUILD.md、ROADMAP.md 同步。歷史驗收紀錄維持原文。未提交。
+- [ ] 重新評估 wgpu（無體積門檻）：建議 0.12 開分支以 wgpu 全預設後端（DX12＋Vulkan＋GL 備援）實測啟動時間、閒置記憶體與顯存、舊顯示卡／VM／遠端桌面，再決定是否切換（待授權）。
 - [x] 磁碟：D 槽滿導致連結失敗（LNK1180），`cargo clean` 釋放 64.3 GiB。
 - [x] D2：原生驗收：所有面板與選單、中文字型、側欄寬度與 DPI、快捷鍵與焦點、剪貼簿、拖放、高品質縮放：使用者 2026-12-01 回報本機驗收通過（截圖含 HEIC、EXIF 方向校正、資訊面板、圖示與中文字型正常）。採 glow 後端，DX12 項目不適用。
 - [x] D2：版號與交付：工作區改版 0.11.0，更新 CHANGELOG、README（使用者 2026-12-01 授權提交推送；標籤待授權）。
