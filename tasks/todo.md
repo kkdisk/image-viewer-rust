@@ -9,8 +9,8 @@
 - [x] D1：`cargo audit` 剩 quick-xml 0.30 兩項，經 `cargo tree --target` 確認僅由 Linux 無障礙相依（accesskit_unix → atspi）帶入，Windows 建置不含，D2 後消失；停止維護警告 7 項皆為間接相依。
 - [x] D1：sevenz-rust2 正式建置只開 `aes256`（與 0.10.0 解碼器範圍一致，不擴大不受信任輸入的攻擊面）；`compress`／`util` 僅供測試。
 - [x] D1：提交 `c03ab31` 推送 main，CI #46574888424 通過（未改版號）。
-- [ ] D1：原生驗收（zip／7z 含密碼、EXIF 方向、檔案對話框）（待使用者）。
-- [ ] D1：版號與交付（待授權）。
+- [x] D1：原生驗收（zip／7z 含密碼、EXIF 方向、檔案對話框）：使用者 2026-12-01 回報本機驗收通過。
+- [x] D1：版號與交付：併入 0.11.0（使用者 2026-12-01 授權）。
 - [x] D2：egui／eframe 0.29 → 0.37 遷移，首輪 148 個編譯錯誤全數處理：
   - `App::update` → `App::ui`；面板（`TopBottomPanel`／`SidePanel` → `Panel`）改掛在 root `Ui`，`MenuBar`／`StatusBar`／`FilmstripPanel`／`AdjustmentPanel` 與 `show_inspector`／`show_geometry_editor`／`show_photo_toolbar`／`show_guarded_editor` 改收 `&mut Ui`。
   - `Rounding` → `CornerRadius`、邊距 `i8`、`Frame::NONE`、`rect_stroke` 補 `StrokeKind::Middle`（維持 0.29 筆觸置中）、`global_style`、`content_rect`、`Id::unique`（0.37 的 `Id::new` 本即如此）、`MenuBar::new().ui`、`Button::selectable`、`ui.close()`、`fonts_mut`、`Arc<FontData>`。
@@ -27,9 +27,10 @@
 - [x] D2 回歸修正：使用者回報選單與面板圖示變方框。0.37 的單色 emoji 字型需開 egui `monochrome_emoji_fonts`（預設改由 `system_fonts` 提供，已關閉）；開啟後恢復。新增 `theme::tests::ui_symbols_have_glyphs_instead_of_tofu` 逐字檢查介面 46 個符號；並修正 0.10.0 即缺字形的 ⮌→↩、⮎→↪、🧵→⚙。全工作區 260 項通過、Clippy、格式通過。
 - [x] D2 回歸修正：除錯版 `cargo run -p app-ui` 啟動即 `STATUS_STACK_OVERFLOW`（0xc00000fd）。egui 0.37 未最佳化建置單幀堆疊用量超過 Windows 主執行緒預設 1 MB；將執行檔堆疊調到 8 MB 即正常。新增 `crates/app-ui/build.rs` 以連結器參數設定 8 MB（MSVC `/STACK`、GNU `--stack`），已實測除錯版可正常啟動，Clippy、格式通過。
 - [x] 縮小 target：根 `Cargo.toml` 新增 `[profile.dev] debug = "line-tables-only"` 與 `[profile.dev.package."*"] debug = false`。完整重建全工作區測試＋app-ui 後，target/debug 由 7.0 GB 降為 2.6 GB（PDB 3.1 GB→672 MB、rlib 1.5 GB→638 MB、exe 437→381 MB、incremental 1.5 GB→589 MB），app_ui.pdb 213→46 MB；全工作區 260 項通過。
+- [x] 提交 f43ed25（圖示與堆疊）、e0f51da（除錯資訊）、69c6746（AGENTS.md）、77600e6（SPEC）推送 main；CI 46612409718、46612910269 皆 quality 通過。發布執行檔 10,460,672 位元組、zip 5,109,959 位元組（emoji 字型約 +0.74 MB），低於 15 MB 上限。
 - [x] 磁碟：D 槽滿導致連結失敗（LNK1180），`cargo clean` 釋放 64.3 GiB。
-- [ ] D2：原生驗收：所有面板與選單、中文字型、側欄寬度與 DPI、快捷鍵與焦點、剪貼簿、拖放、高品質縮放、GPU 相容性（DX12）（待使用者）。
-- [ ] D2：版號與交付（待授權）。
+- [x] D2：原生驗收：所有面板與選單、中文字型、側欄寬度與 DPI、快捷鍵與焦點、剪貼簿、拖放、高品質縮放：使用者 2026-12-01 回報本機驗收通過（截圖含 HEIC、EXIF 方向校正、資訊面板、圖示與中文字型正常）。採 glow 後端，DX12 項目不適用。
+- [x] D2：版號與交付：工作區改版 0.11.0，更新 CHANGELOG、README（使用者 2026-12-01 授權提交推送；標籤待授權）。
 - [ ] 選配：CI 加入 `cargo audit`（待授權）。
 
 ## 相依套件鎖定版本更新（2026-12-01，使用者授權）
