@@ -29,6 +29,14 @@ zip = "9.0.5"
 tempfile = "3.13"
 rfd = "0.18"
 
+# 除錯建置只保留行號表（崩潰回溯仍有檔名與行號），相依套件不產生除錯資訊，
+# 以縮小 target 目錄（每個整合測試執行檔各帶一份 PDB）並加快連結。
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
 [profile.release]
 opt-level = 3
 lto = "fat"
