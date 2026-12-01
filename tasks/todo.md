@@ -23,6 +23,11 @@
   - glow（與 0.10.0 相同後端）：9,720,320／4,649,535。增量主要來自 egui 0.37 新文字排版（harfrust、skrifa、vello_cpu），無法以功能旗標移除。
   - 工作樹暫採 glow＋eframe 精簡功能（不含系統字型提供者）；glow 下 259 項通過、Clippy、格式、`cargo audit` 0 漏洞（相依 435 個）。
 - [x] D2：使用者決定採 glow 交付（2026-12-01）；wgpu 因體積增幅（zip +63%）不採用。
+- [x] D2：提交 `3a22b2d` 推送 main，CI #46583312013 通過。
+- [x] D2 回歸修正：使用者回報選單與面板圖示變方框。0.37 的單色 emoji 字型需開 egui `monochrome_emoji_fonts`（預設改由 `system_fonts` 提供，已關閉）；開啟後恢復。新增 `theme::tests::ui_symbols_have_glyphs_instead_of_tofu` 逐字檢查介面 46 個符號；並修正 0.10.0 即缺字形的 ⮌→↩、⮎→↪、🧵→⚙。全工作區 260 項通過、Clippy、格式通過。
+- [x] D2 回歸修正：除錯版 `cargo run -p app-ui` 啟動即 `STATUS_STACK_OVERFLOW`（0xc00000fd）。egui 0.37 未最佳化建置單幀堆疊用量超過 Windows 主執行緒預設 1 MB；將執行檔堆疊調到 8 MB 即正常。新增 `crates/app-ui/build.rs` 以連結器參數設定 8 MB（MSVC `/STACK`、GNU `--stack`），已實測除錯版可正常啟動，Clippy、格式通過。
+- [x] 縮小 target：根 `Cargo.toml` 新增 `[profile.dev] debug = "line-tables-only"` 與 `[profile.dev.package."*"] debug = false`。完整重建全工作區測試＋app-ui 後，target/debug 由 7.0 GB 降為 2.6 GB（PDB 3.1 GB→672 MB、rlib 1.5 GB→638 MB、exe 437→381 MB、incremental 1.5 GB→589 MB），app_ui.pdb 213→46 MB；全工作區 260 項通過。
+- [x] 磁碟：D 槽滿導致連結失敗（LNK1180），`cargo clean` 釋放 64.3 GiB。
 - [ ] D2：原生驗收：所有面板與選單、中文字型、側欄寬度與 DPI、快捷鍵與焦點、剪貼簿、拖放、高品質縮放、GPU 相容性（DX12）（待使用者）。
 - [ ] D2：版號與交付（待授權）。
 - [ ] 選配：CI 加入 `cargo audit`（待授權）。

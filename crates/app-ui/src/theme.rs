@@ -123,3 +123,31 @@ pub fn apply_theme(ctx: &egui::Context) {
 
     ctx.set_global_style(style);
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_support::RunTestPass;
+
+    /// 介面字串實際用到的圖示與符號（選單、面板、對話框）；新增圖示時一併加入。
+    const UI_SYMBOLS: &str = "←→−≤≥⏳└▶▼◀●⚠⚡⛓✏✔✖❌⭐↩↪🎉🎞👁👥💾📁📂📊📋📌📐📑📝📦📷🔀🔍🔎🔒🔗🖥🖼🗑🛡⚙";
+
+    #[test]
+    fn ui_symbols_have_glyphs_instead_of_tofu() {
+        let ctx = egui::Context::default();
+        apply_theme(&ctx);
+        // 字型在下一幀生效。
+        let _ = ctx.run_test_pass(Default::default(), |_| {});
+        let font = egui::FontId::proportional(14.0);
+        let missing: String = ctx.fonts_mut(|fonts| {
+            UI_SYMBOLS
+                .chars()
+                .filter(|&c| !fonts.has_glyph(&font, c))
+                .collect()
+        });
+        assert!(
+            missing.is_empty(),
+            "以下符號缺字形、會顯示成方框：{missing}"
+        );
+    }
+}

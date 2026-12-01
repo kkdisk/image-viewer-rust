@@ -19,7 +19,8 @@ duplicate-finder = { path = "../duplicate-finder" }
 viewer-state = { path = "../viewer-state" }
 # 只開本專案用到的功能：glow（OpenGL）後端與 0.10.0 相同，不含系統字型提供者（theme.rs 自行載入 Windows 字型）與 Linux 視窗系統。
 eframe = { version = "0.37", default-features = false, features = ["accesskit", "clipboard", "default_fonts", "glow", "links"] }
-egui = "0.37"
+# 0.37 起單色 emoji 字型需明確開啟；未開時選單與面板的圖示會顯示成方框。
+egui = { version = "0.37", features = ["monochrome_emoji_fonts"] }
 image.workspace = true
 tokio.workspace = true
 anyhow.workspace = true

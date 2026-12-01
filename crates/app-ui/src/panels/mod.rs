@@ -199,7 +199,7 @@ impl MenuBar {
                         }
                         let undo_btn = ui.add_enabled(
                             state.can_undo,
-                            egui::Button::new("⮌ 復原 (Undo)    Ctrl+Z"),
+                            egui::Button::new("↩ 復原 (Undo)    Ctrl+Z"),
                         );
                         if undo_btn.clicked() {
                             triggered_action = Some(MenuAction::Undo);
@@ -208,7 +208,7 @@ impl MenuBar {
 
                         let redo_btn = ui.add_enabled(
                             state.can_redo,
-                            egui::Button::new("⮎ 重做 (Redo)    Ctrl+Y"),
+                            egui::Button::new("↪ 重做 (Redo)    Ctrl+Y"),
                         );
                         if redo_btn.clicked() {
                             triggered_action = Some(MenuAction::Redo);
@@ -438,11 +438,9 @@ impl AboutDialog {
                         .color(ThemeColors::TEXT_SECONDARY),
                 );
                 ui.label(
-                    RichText::new(
-                        "• 🧵 平行運算：Rayon 多執行緒微調（白平衡、曝光、對比、飽和度）",
-                    )
-                    .size(12.0)
-                    .color(ThemeColors::TEXT_SECONDARY),
+                    RichText::new("• ⚙ 平行運算：Rayon 多執行緒微調（白平衡、曝光、對比、飽和度）")
+                        .size(12.0)
+                        .color(ThemeColors::TEXT_SECONDARY),
                 );
                 ui.label(
                     RichText::new(
