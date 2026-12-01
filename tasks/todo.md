@@ -32,6 +32,8 @@
 - [x] 修正 Windows 原子替換偶發「存取被拒」：`document_io_test::cancel_leave_during_save_keeps_current_document` 單獨 200 次失敗 4 次，皆為 os error 5（防毒／索引／OneDrive 短暫開啟目標檔）。新增 `core_image::io::persist_with_retry`／`persist_noclobber_with_retry`，僅對 os error 5／32 重試（10→640 ms，約 1.3 秒），套用於圖片存檔與匯出、偏好設定、調色預設集；新增 `core-image/tests/persist_retry.rs` 3 項。修正後該測試檔 200 次 0 失敗，全工作區 263 項通過、Clippy、格式通過。
 - [x] 修正提交 1525bc0、.gitignore 91a67b3 快轉合併 main 並推送。
 - [x] 改版 0.11.1（使用者 2026-12-01 授權）：五個套件與鎖定檔升版，更新 CHANGELOG、README。v0.11.0 Release 草稿未發布，保留待使用者處理。
+- [x] 0.11.1 提交 881ba60 CI 46629932718 通過（執行檔 10,462,208 位元組）；標籤 v0.11.1 CI 46631166170 quality／release 成功，Release 草稿附 zip 5,112,370 位元組與 sha256，待使用者於 GitHub 發布。
+- [x] 依使用者指示刪除未發布的 Release 草稿：v0.11.0、v0.9.0、v0.8.3、v0.8.2、v0.8.1、v0.7.0、v0.6.1、v0.5.0、v0.3.1；標籤全數保留。
 - [ ] 重新評估 wgpu（無體積門檻）：建議 0.12 開分支以 wgpu 全預設後端（DX12＋Vulkan＋GL 備援）實測啟動時間、閒置記憶體與顯存、舊顯示卡／VM／遠端桌面，再決定是否切換（待授權）。
 - [x] 磁碟：D 槽滿導致連結失敗（LNK1180），`cargo clean` 釋放 64.3 GiB。
 - [x] D2：原生驗收：所有面板與選單、中文字型、側欄寬度與 DPI、快捷鍵與焦點、剪貼簿、拖放、高品質縮放：使用者 2026-12-01 回報本機驗收通過（截圖含 HEIC、EXIF 方向校正、資訊面板、圖示與中文字型正常）。採 glow 後端，DX12 項目不適用。
