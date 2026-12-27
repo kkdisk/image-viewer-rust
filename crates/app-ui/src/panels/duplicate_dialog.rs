@@ -638,40 +638,47 @@ impl DuplicateFinderDialog {
                         .map(|p| p.display().to_string())
                         .unwrap_or_else(|| "尚未選擇目錄...".to_string());
 
-                    ui.label(
-                        RichText::new(dir_display)
-                            .color(if state.target_dir.is_some() {
-                                Color32::from_rgb(147, 197, 253) // 明亮天藍色
-                            } else {
-                                Color32::from_rgb(160, 165, 180)
-                            })
-                            .monospace(),
-                    );
-
-                    if ui
-                        .add_enabled(
+                    // 右側控制項先配置，路徑只用剩餘寬度並截斷，避免長路徑撐寬視窗。
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        ui.add_enabled(
                             !is_scanning,
-                            Button::new(RichText::new("瀏覽 (Browse)...").color(Color32::WHITE)),
-                        )
-                        .clicked()
-                        && let Some(folder) = rfd::FileDialog::new().pick_folder()
-                    {
-                        state.target_dir = Some(folder);
-                    }
+                            egui::Checkbox::new(
+                                &mut state.recursive,
+                                RichText::new("包含子目錄").color(Color32::from_rgb(225, 225, 235)),
+                            ),
+                        );
+                        if ui
+                            .add_enabled(
+                                !is_scanning,
+                                Button::new(
+                                    RichText::new("瀏覽 (Browse)...").color(Color32::WHITE),
+                                ),
+                            )
+                            .clicked()
+                            && let Some(folder) = rfd::FileDialog::new().pick_folder()
+                        {
+                            state.target_dir = Some(folder);
+                        }
+                        ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                            ui.add(
+                                egui::Label::new(
+                                    RichText::new(&dir_display)
+                                        .color(if state.target_dir.is_some() {
+                                            Color32::from_rgb(147, 197, 253) // 明亮天藍色
+                                        } else {
+                                            Color32::from_rgb(160, 165, 180)
+                                        })
+                                        .monospace(),
+                                )
+                                .truncate(),
+                            )
+                            .on_hover_text(&dir_display);
+                        });
+                    });
+                });
 
-                    ui.add_space(8.0);
-                    ui.add_enabled(
-                        !is_scanning,
-                        egui::Checkbox::new(
-                            &mut state.recursive,
-                            RichText::new("包含子目錄").color(Color32::from_rgb(225, 225, 235)),
-                        ),
-                    );
-
-                    ui.add_space(16.0);
-                    ui.separator();
-                    ui.add_space(8.0);
-
+                ui.add_space(4.0);
+                ui.horizontal_wrapped(|ui| {
                     // 模式切換
                     ui.label(
                         RichText::new("模式:")
@@ -714,7 +721,7 @@ impl DuplicateFinderDialog {
                 ui.add_space(8.0);
 
                 // 2. 門檻微調與操作按鈕列
-                ui.horizontal(|ui| {
+                ui.horizontal_wrapped(|ui| {
                     if state.mode == DuplicateMode::SimilarPhash {
                         ui.label(
                             RichText::new("相似度門檻 (Hamming):")
@@ -803,7 +810,7 @@ impl DuplicateFinderDialog {
                     let (del_count, del_bytes) = state.selected_delete_stats();
                     let mb = del_bytes as f64 / (1024.0 * 1024.0);
 
-                    ui.horizontal(|ui| {
+                    ui.horizontal_wrapped(|ui| {
                         let total_dups: usize = state.groups.iter().map(|g| g.items.len()).sum();
                         ui.label(
                             RichText::new(format!(
@@ -844,25 +851,23 @@ impl DuplicateFinderDialog {
                             state.uncheck_all();
                         }
 
-                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            let delete_btn = Button::new(
-                                RichText::new(format!(
-                                    "🗑 將勾選項移至回收桶 ({} 項, {:.1} MB)",
-                                    del_count, mb
-                                ))
-                                .strong()
-                                .color(Color32::WHITE),
-                            )
-                            .fill(if del_count > 0 {
-                                Color32::from_rgb(220, 38, 38)
-                            } else {
-                                Color32::from_rgb(60, 60, 65)
-                            });
-
-                            if ui.add_enabled(del_count > 0, delete_btn).clicked() {
-                                state.show_confirm_delete = true;
-                            }
+                        let delete_btn = Button::new(
+                            RichText::new(format!(
+                                "🗑 將勾選項移至回收桶 ({} 項, {:.1} MB)",
+                                del_count, mb
+                            ))
+                            .strong()
+                            .color(Color32::WHITE),
+                        )
+                        .fill(if del_count > 0 {
+                            Color32::from_rgb(220, 38, 38)
+                        } else {
+                            Color32::from_rgb(60, 60, 65)
                         });
+
+                        if ui.add_enabled(del_count > 0, delete_btn).clicked() {
+                            state.show_confirm_delete = true;
+                        }
                     });
 
                     ui.add_space(6.0);
@@ -870,7 +875,8 @@ impl DuplicateFinderDialog {
                 }
 
                 // 5. 主內容區域：左側群組清單 + 右側左右雙圖比對預覽
-                let available_height = (ui.available_height() - 8.0).max(200.0);
+                // 扣除群組外框的上下邊距與框線，避免內容高度超出而使視窗逐幀變高。
+                let available_height = (ui.available_height() - 24.0).max(180.0);
                 ui.columns(2, |cols| {
                     // 左側欄：群組與檔案清單
                     cols[0].group(|ui| {
@@ -904,7 +910,7 @@ impl DuplicateFinderDialog {
                         } else {
                             ScrollArea::vertical()
                                 .id_salt("duplicate_groups_scroll")
-                                .max_height(available_height - 30.0)
+                                .max_height(ui.available_height())
                                 .show(ui, |ui| {
                                     for g_idx in 0..state.groups.len() {
                                         let group = &state.groups[g_idx];
@@ -953,11 +959,14 @@ impl DuplicateFinderDialog {
                                                         !state.groups[g_idx].is_expanded;
                                                 }
 
-                                                let resp = ui.selectable_label(
-                                                    is_active_group,
-                                                    RichText::new(header_title)
-                                                        .strong()
-                                                        .color(Color32::WHITE),
+                                                let resp = ui.add(
+                                                    Button::selectable(
+                                                        is_active_group,
+                                                        RichText::new(header_title)
+                                                            .strong()
+                                                            .color(Color32::WHITE),
+                                                    )
+                                                    .truncate(),
                                                 );
                                                 if resp.clicked() {
                                                     state.active_group_idx = Some(g_idx);
@@ -1010,18 +1019,28 @@ impl DuplicateFinderDialog {
                                                             "",
                                                         );
 
-                                                        let item_resp = ui.selectable_label(
-                                                            is_selected_item,
-                                                            RichText::new(label_text).color(
-                                                                if is_del {
-                                                                    Color32::from_rgb(248, 113, 113) // 明亮鮮紅
-                                                                } else if is_selected_item {
-                                                                    Color32::from_rgb(147, 197, 253) // 明亮藍
-                                                                } else {
-                                                                    Color32::from_rgb(240, 240, 245) // 高對比亮白
-                                                                },
-                                                            ),
-                                                        );
+                                                        let item_resp = ui
+                                                            .add(
+                                                                Button::selectable(
+                                                                    is_selected_item,
+                                                                    RichText::new(&label_text)
+                                                                        .color(if is_del {
+                                                                            Color32::from_rgb(
+                                                                                248, 113, 113,
+                                                                            ) // 明亮鮮紅
+                                                                        } else if is_selected_item {
+                                                                            Color32::from_rgb(
+                                                                                147, 197, 253,
+                                                                            ) // 明亮藍
+                                                                        } else {
+                                                                            Color32::from_rgb(
+                                                                                240, 240, 245,
+                                                                            ) // 高對比亮白
+                                                                        }),
+                                                                )
+                                                                .truncate(),
+                                                            )
+                                                            .on_hover_text(&label_text);
 
                                                         if item_resp.clicked() {
                                                             clicked_item_idx = Some(item_idx);
@@ -1079,7 +1098,7 @@ impl DuplicateFinderDialog {
 
                         ScrollArea::vertical()
                             .id_salt("duplicate_preview_scroll")
-                            .max_height(available_height - 30.0)
+                            .max_height(ui.available_height())
                             .show(ui, |ui| {
                                 if let Some((ref_item, comp_item, comp_idx)) = preview_pair {
                                     ui.columns(2, |sub_cols| {
@@ -1286,7 +1305,8 @@ fn render_preview_card(
 ) {
     let filename = item.path.file_name().unwrap_or_default().to_string_lossy();
 
-    ui.label(RichText::new(filename).strong().color(Color32::WHITE));
+    ui.add(egui::Label::new(RichText::new(&*filename).strong().color(Color32::WHITE)).truncate())
+        .on_hover_text(&*filename);
 
     let dim_str = item
         .dimensions
@@ -1308,7 +1328,7 @@ fn render_preview_card(
     ui.add_space(6.0);
 
     // 縮圖畫布容器 (高度適中 140.0，避免在小解析度下撐出視窗)
-    let preview_size = vec2(ui.available_width().max(100.0), 140.0);
+    let preview_size = vec2(ui.available_width(), 140.0);
     let (rect, _) = ui.allocate_exact_size(preview_size, egui::Sense::hover());
 
     ui.painter()
@@ -1350,7 +1370,10 @@ fn render_preview_card(
     ui.add_space(6.0);
 
     // 跳轉到主檢視器
-    if ui.button("🖥 大圖檢視（暫時收起清單）").clicked() {
+    if ui
+        .add(Button::new("🖥 大圖檢視（暫時收起清單）").truncate())
+        .clicked()
+    {
         *navigate_to_path = Some(item.path.clone());
     }
 }

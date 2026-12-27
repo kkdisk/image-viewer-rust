@@ -1,4 +1,4 @@
-use app_ui::panels::{DuplicateFinderState, DuplicateGroupUi, DuplicateItemUi};
+use app_ui::panels::{DuplicateFinderState, DuplicateGroupUi, DuplicateItemUi, DuplicateMode};
 #[allow(unused_imports)]
 use app_ui::test_support::{RunTestPass, ShowInRoot};
 use image::{ImageBuffer, Rgba};
@@ -138,7 +138,7 @@ fn large_view_hides_list_switches_pair_and_preserves_selection_on_return() {
 
 #[test]
 fn scan_delivers_metadata_failures_and_isolates_replaced_scan() {
-    use app_ui::panels::{DuplicateMode, duplicate_dialog::ScanStatus};
+    use app_ui::panels::duplicate_dialog::ScanStatus;
     use std::time::{Duration, Instant};
     let dir = tempfile::tempdir().unwrap();
     let good = dir.path().join("good.png");
@@ -316,4 +316,109 @@ fn test_duplicate_finder_state_selection_and_deletion() {
     let _ = fs::remove_file(path_a1);
     let _ = fs::remove_file(path_a3);
     let _ = fs::remove_dir(temp_dir);
+}
+
+/// 收集所有文字與外框的可見水平範圍（含巢狀圖形），供版面越界檢查。
+fn collect_bounds(shape: &egui::Shape, out: &mut Vec<(String, egui::Rect)>) {
+    match shape {
+        egui::Shape::Text(text) if !text.galley.text().trim().is_empty() => {
+            out.push((text.galley.text().to_owned(), text.visual_bounding_rect()));
+        }
+        egui::Shape::Rect(rect) if rect.blur_width == 0.0 && rect.rect.is_positive() => {
+            out.push(("外框".to_owned(), rect.rect));
+        }
+        egui::Shape::Vec(shapes) => shapes.iter().for_each(|shape| collect_bounds(shape, out)),
+        _ => {}
+    }
+}
+
+#[test]
+fn long_paths_and_names_keep_dialog_stable_and_inside_screen() {
+    let root =
+        r"C:\不存在的測試目錄\temp\data\AiDraw\AIP\20261120\一個相當長的中文資料夾名稱用來撐開版面";
+    let name = "_ebacf6ab-ef01-4de6-a5a4-323da034c71b-ebacf6ab-ef01-4de6-a5a4-323da034c71b.jpg";
+    for mode in [DuplicateMode::ExactMd5, DuplicateMode::SimilarPhash] {
+        for size in [
+            egui::vec2(800.0, 600.0),
+            egui::vec2(1278.0, 674.0),
+            egui::vec2(1534.0, 809.0),
+            egui::vec2(1917.0, 1011.0),
+        ] {
+            let ctx = egui::Context::default();
+            app_ui::theme::setup_custom_fonts(&ctx);
+            app_ui::theme::apply_theme(&ctx);
+            let mut state = DuplicateFinderState::default();
+            state.open_with_dir(Some(root.into()));
+            state.mode = mode;
+            state.delete_status_msg = Some((format!("無法移動 {root}\\{name}"), false));
+            state.groups = (0..12)
+                .map(|id| DuplicateGroupUi {
+                    id,
+                    max_distance: 0,
+                    is_expanded: true,
+                    items: ["中秋", "備份"]
+                        .iter()
+                        .map(|dir| DuplicateItemUi {
+                            path: std::path::Path::new(root).join(dir).join(name),
+                            size_bytes: 174_254,
+                            dimensions: Some((1024, 1024)),
+                            selected_for_delete: true,
+                        })
+                        .collect(),
+                })
+                .collect();
+            state.active_group_idx = Some(0);
+            state.active_item_idx = Some(1);
+            let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, size);
+            let mut rects = Vec::new();
+            for frame in 0..40 {
+                let output = ctx.run_test_pass(
+                    egui::RawInput {
+                        screen_rect: Some(screen),
+                        ..Default::default()
+                    },
+                    |ctx| {
+                        app_ui::panels::duplicate_dialog::DuplicateFinderDialog::show(
+                            ctx, &mut state,
+                        );
+                    },
+                );
+                // 首幀僅計算尺寸，尚無視窗範圍。
+                let Some(window) = ctx.memory(|memory| {
+                    memory
+                        .areas()
+                        .visible_layer_ids()
+                        .into_iter()
+                        .filter(|layer| layer.order == egui::Order::Middle)
+                        .find_map(|layer| memory.area_rect(layer.id))
+                }) else {
+                    assert!(frame < 3, "找不到查重視窗");
+                    continue;
+                };
+                rects.push(window);
+                if frame == 39 {
+                    assert!(
+                        screen.contains_rect(window),
+                        "{size:?} 視窗超出畫面：{window:?}"
+                    );
+                    let mut bounds = Vec::new();
+                    for shape in &output.shapes {
+                        collect_bounds(&shape.shape, &mut bounds);
+                    }
+                    for (label, rect) in bounds {
+                        assert!(
+                            rect.left() >= window.left() - 2.0
+                                && rect.right() <= window.right() + 2.0,
+                            "{size:?}「{label}」超出視窗：{rect:?}，視窗 {window:?}"
+                        );
+                    }
+                }
+            }
+            let (early, last) = (rects[5], rects[rects.len() - 1]);
+            assert!(
+                (early.size() - last.size()).length() < 1.0,
+                "{size:?} 視窗逐幀變大：{early:?} → {last:?}"
+            );
+        }
+    }
 }
