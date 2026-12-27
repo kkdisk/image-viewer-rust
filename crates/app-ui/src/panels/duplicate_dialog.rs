@@ -198,28 +198,46 @@ impl DuplicateFinderState {
 
             let groups = match mode {
                 DuplicateMode::ExactMd5 => {
-                    let files_ref = &files;
+                    // 先依檔案大小分組；唯一大小的檔案不可能位元組完全相同，直接略過 MD5 讀取。
+                    let mut by_size: HashMap<u64, Vec<&PathBuf>> = HashMap::new();
+                    for p in &files {
+                        match std::fs::metadata(p) {
+                            Ok(meta) => by_size.entry(meta.len()).or_default().push(p),
+                            Err(_) => {
+                                completed_counter.fetch_add(1, Ordering::Relaxed);
+                            }
+                        }
+                    }
+                    let mut candidates: Vec<&PathBuf> = Vec::new();
+                    for group in by_size.into_values() {
+                        if group.len() >= 2 {
+                            candidates.extend(group);
+                        } else {
+                            succeeded.fetch_add(1, Ordering::Relaxed);
+                            completed_counter.fetch_add(1, Ordering::Relaxed);
+                        }
+                    }
                     let counter = Arc::clone(&completed_counter);
                     let tx_prog = tx.clone();
 
-                    let md5_list: Vec<(PathBuf, String)> = files_ref
+                    let md5_list: Vec<(PathBuf, String)> = candidates
                         .par_iter()
                         .filter_map(|p| {
-                            let hash = compute_md5(p);
+                            let hash = compute_md5(*p);
                             let done = counter.fetch_add(1, Ordering::Relaxed) + 1;
                             if done.is_multiple_of(10) || done == total_files {
                                 let _ = tx_prog.send(ScanMessage::Progress {
                                     current: done,
                                     total: total_files,
                                     stage: format!(
-                                        "正在計算檔案 MD5 雜湊 ({}/{})",
+                                        "正在計算候選檔案 MD5 雜湊 ({}/{})",
                                         done, total_files
                                     ),
                                 });
                             }
                             hash.ok().map(|hash| {
                                 succeeded.fetch_add(1, Ordering::Relaxed);
-                                (p.clone(), hash)
+                                ((*p).clone(), hash)
                             })
                         })
                         .collect();

@@ -63,6 +63,7 @@ fn measure_filter_pipeline() {
             brightness: 1.05,
             contrast: 1.1,
             saturation: 0.95,
+            curves: None,
         };
         time(
             &format!("{label} 融合核心（含對比兩次掃描）"),

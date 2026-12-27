@@ -34,29 +34,33 @@ pub fn high_quality_preview<I: GenericImageView<Pixel = Rgba<u8>>>(
             image::imageops::FilterType::CatmullRom,
         );
     }
-    let premultiplied = RgbaImage::from_fn(image.width(), image.height(), |x, y| {
-        let mut pixel = image.get_pixel(x, y);
-        let alpha = u16::from(pixel[3]);
-        for channel in &mut pixel.0[..3] {
-            *channel = ((u16::from(*channel) * alpha + 127) / 255) as u8;
-        }
-        pixel
-    });
+    let mut premultiplied =
+        RgbaImage::from_fn(image.width(), image.height(), |x, y| image.get_pixel(x, y));
+    use rayon::prelude::*;
+    premultiplied
+        .as_mut()
+        .par_chunks_exact_mut(4)
+        .for_each(|pixel| {
+            let alpha = u16::from(pixel[3]);
+            for channel in &mut pixel[..3] {
+                *channel = ((u16::from(*channel) * alpha + 127) / 255) as u8;
+            }
+        });
     let mut result = image::imageops::resize(
         &premultiplied,
         width,
         height,
         image::imageops::FilterType::CatmullRom,
     );
-    for pixel in result.pixels_mut() {
+    result.as_mut().par_chunks_exact_mut(4).for_each(|pixel| {
         let alpha = u32::from(pixel[3]);
-        for channel in &mut pixel.0[..3] {
+        for channel in &mut pixel[..3] {
             *channel = (u32::from(*channel) * 255 + alpha / 2)
                 .checked_div(alpha)
                 .unwrap_or(0)
                 .min(255) as u8;
         }
-    }
+    });
     result
 }
 

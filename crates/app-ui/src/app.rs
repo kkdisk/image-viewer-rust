@@ -116,6 +116,17 @@ pub struct ImageViewerApp {
     pub magnifier_enabled: bool,
     /// 局部放大鏡縮放倍率 (預設 4x，可切換 2x, 4x, 8x)
     pub magnifier_zoom: u32,
+    /// 上一次已送出的視窗標題（未變更時不重複發送 OS 視窗標題指令）
+    last_window_title: String,
+    /// 是否已將 `egui::Context` 綁定至各背景工作器（事件驅動喚醒）
+    repaint_bound: bool,
+    /// 主圖與左側圖的不透明狀態快取（以 `Arc::ptr_eq` 命中，避免每幀重掃像素）
+    opacity_cache: Option<(Arc<image::RgbaImage>, bool)>,
+    left_opacity_cache: Option<(Arc<image::RgbaImage>, bool)>,
+    /// 大圖滑桿互動拖曳期間的代理預覽（不寫入 `session.preview_image`）
+    pub(crate) proxy_preview: Option<((u64, u64), AdjustmentParams, Arc<image::RgbaImage>)>,
+    /// 代理預覽結束拖曳後是否尚需升級為全解析度結果
+    pub(crate) needs_full_res_upgrade: bool,
 }
 
 impl Default for ImageViewerApp {
@@ -181,20 +192,66 @@ impl Default for ImageViewerApp {
             style_thumbnails: Default::default(),
             magnifier_enabled: false,
             magnifier_zoom: 4,
+            last_window_title: String::new(),
+            repaint_bound: false,
+            opacity_cache: None,
+            left_opacity_cache: None,
+            proxy_preview: None,
+            needs_full_res_upgrade: false,
         }
     }
 }
 
 impl ImageViewerApp {
+    fn bind_repaint_ctx(&mut self, ctx: &egui::Context) {
+        if self.repaint_bound {
+            return;
+        }
+        self.repaint_bound = true;
+        self.active_display.bind_repaint_ctx(ctx);
+        self.original_display.bind_repaint_ctx(ctx);
+        self.reference_display.bind_repaint_ctx(ctx);
+        self.debouncer.bind_repaint_ctx(ctx);
+        self.thumbnail_manager.bind_repaint_ctx(ctx);
+        self.grid_thumbnails.bind_repaint_ctx(ctx);
+        self.histogram_loader.bind_repaint_ctx(ctx);
+        self.style_thumbnails.bind_repaint_ctx(ctx);
+        self.document_io.bind_repaint_ctx(ctx);
+        self.photo_browser.index.bind_repaint_ctx(ctx);
+    }
+
+    fn is_image_opaque_cached(
+        cache: &mut Option<(Arc<image::RgbaImage>, bool)>,
+        image: &Arc<image::RgbaImage>,
+    ) -> bool {
+        use rayon::prelude::*;
+        if let Some((cached, opaque)) = cache
+            && Arc::ptr_eq(cached, image)
+        {
+            return *opaque;
+        }
+        let opaque = image.as_raw().par_chunks_exact(4).all(|p| p[3] == 255);
+        *cache = Some((Arc::clone(image), opaque));
+        opaque
+    }
     pub(crate) fn is_preview_pending(&self) -> bool {
         self.pending_adjustment.is_some()
+            || self.needs_full_res_upgrade
             || self.geometry.as_ref().is_some_and(|d| d.pending.is_some())
+    }
+
+    pub(crate) fn clear_proxy_preview(&mut self) {
+        self.proxy_preview = None;
+        self.needs_full_res_upgrade = false;
     }
     /// 建立應用實例
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
         // 套用自訂現代暗色主題與微軟正黑體字型
         apply_theme(&cc.egui_ctx);
-        Self::default()
+        crate::theme::apply_windows_dark_titlebar(cc);
+        let mut app = Self::default();
+        app.bind_repaint_ctx(&cc.egui_ctx);
+        app
     }
 
     /// 開啟指定路徑之影像或壓縮檔（.zip / .7z）
@@ -370,7 +427,7 @@ impl ImageViewerApp {
             .map_err(|error| core_image::ImageError::Io(std::io::Error::other(error)))
     }
 
-    pub(crate) fn install_loaded_image(&mut self, mut loaded: crate::document_io::LoadedImage) {
+    pub(crate) fn install_loaded_image(&mut self, loaded: crate::document_io::LoadedImage) {
         if loaded.reference {
             self.reference_image = Some(Arc::new(loaded.pixels));
             self.reference_texture = None;
@@ -395,26 +452,41 @@ impl ImageViewerApp {
             .as_ref()
             .map_or(loaded.opened_path, |archive| archive.archive_path.clone());
         self.record_recent(recent_path);
-        // 開圖期間日期索引或篩選可能已更新；同一來源清單採用介面最新狀態。
-        if loaded.playlist.catalog_revision() == self.playlist.catalog_revision() {
-            // 交換所有權可避免在介面執行緒再次完整複製來源清單。
-            std::mem::swap(&mut loaded.playlist, &mut self.playlist);
-            if loaded.preserve_date_filter
-                || self.session.as_ref().and_then(|s| s.source_path())
-                    == Some(loaded.path.as_path())
-            {
-                loaded.playlist.try_select_existing(&loaded.path);
-            } else {
-                loaded.playlist.select_opened_file(&loaded.path);
+        // 開圖期間日期索引或篩選可能已更新；同目錄切圖（playlist == None）或同世代清單直接沿用介面最新狀態。
+        match loaded.playlist {
+            None => {
+                if loaded.preserve_date_filter
+                    || self.session.as_ref().and_then(|s| s.source_path())
+                        == Some(loaded.path.as_path())
+                {
+                    self.playlist.try_select_existing(&loaded.path);
+                } else {
+                    self.playlist.select_opened_file(&loaded.path);
+                }
+                self.playlist.ensure_sort(self.preferences.current.sort);
+            }
+            Some(mut playlist) => {
+                if playlist.catalog_revision() == self.playlist.catalog_revision() {
+                    std::mem::swap(&mut playlist, &mut self.playlist);
+                    if loaded.preserve_date_filter
+                        || self.session.as_ref().and_then(|s| s.source_path())
+                            == Some(loaded.path.as_path())
+                    {
+                        playlist.try_select_existing(&loaded.path);
+                    } else {
+                        playlist.select_opened_file(&loaded.path);
+                    }
+                }
+                playlist.ensure_sort(self.preferences.current.sort);
+                self.playlist = playlist;
             }
         }
-        loaded.playlist.ensure_sort(self.preferences.current.sort);
         self.debouncer.cancel_pending();
         self.pending_adjustment = None;
-        let scope = loaded.playlist.cache_scope();
+        self.clear_proxy_preview();
+        let scope = self.playlist.cache_scope();
         self.thumbnail_manager.set_scope(scope.clone());
         self.grid_thumbnails.set_scope(scope);
-        self.playlist = loaded.playlist;
         self.photo_browser.grid_open = false;
         self.session = Some(EditingSession::new(loaded.pixels, Some(loaded.path)));
         self.slider_params = AdjustmentParams::default();
@@ -534,10 +606,16 @@ impl ImageViewerApp {
         self.original_display.set_sampling(sampling);
         self.reference_display.set_sampling(sampling);
         if let Some(session) = &self.session {
+            let proxy_source = self
+                .proxy_preview
+                .as_ref()
+                .filter(|(id, _, _)| *id == session.identity())
+                .map(|(_, _, image)| Arc::clone(image));
+            let active_source = proxy_source.unwrap_or_else(|| session.active_image());
             self.active_display.set_document(session.display_layout());
             self.active_display.sync_view(
                 ctx,
-                session.active_image(),
+                active_source,
                 &mut self.texture,
                 "active_viewport_image",
                 &self.viewport,
@@ -648,12 +726,16 @@ impl ImageViewerApp {
         if self.pending_adjustment.is_some() || self.debouncer.is_computing() {
             return false;
         }
+        if self.needs_full_res_upgrade {
+            return false;
+        }
         let applied = self
             .session
             .as_mut()
             .is_some_and(|session| session.apply_adjustments());
         if applied {
             self.slider_params = AdjustmentParams::default();
+            self.clear_proxy_preview();
             self.debouncer.cancel_pending();
         }
         applied
@@ -669,6 +751,7 @@ impl ImageViewerApp {
         }
         self.debouncer.cancel_pending();
         self.pending_adjustment = None;
+        self.clear_proxy_preview();
         if let Some(session) = &mut self.session
             && session.undo()
         {
@@ -686,6 +769,7 @@ impl ImageViewerApp {
         }
         self.debouncer.cancel_pending();
         self.pending_adjustment = None;
+        self.clear_proxy_preview();
         if let Some(session) = &mut self.session
             && session.redo()
         {
@@ -972,6 +1056,7 @@ impl eframe::App for ImageViewerApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         // egui 0.37 起面板必須掛在 Ui 上；其餘邏輯沿用 Context。
         let ctx = &ui.ctx().clone();
+        self.bind_repaint_ctx(ctx);
         self.poll_image_clipboard(ctx);
         self.poll_presets();
         self.poll_export();
@@ -990,7 +1075,8 @@ impl eframe::App for ImageViewerApp {
         self.poll_document_io();
         self.poll_photo_browser(ctx);
         if self.io_needs_repaint() {
-            ctx.request_repaint_after(std::time::Duration::from_millis(16));
+            // 背景工作完成時主動喚醒；此處僅作保險備援。
+            ctx.request_repaint_after(std::time::Duration::from_millis(100));
         }
         if self.leave_guard.close_confirmed {
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
@@ -1026,7 +1112,10 @@ impl eframe::App for ImageViewerApp {
             }
             None => "純 Rust 高效能圖片瀏覽器".to_string(),
         };
-        ctx.send_viewport_cmd(egui::ViewportCommand::Title(title));
+        if title != self.last_window_title {
+            self.last_window_title = title.clone();
+            ctx.send_viewport_cmd(egui::ViewportCommand::Title(title));
+        }
 
         // 1. 處理全域檔案拖曳放入
         let dropped_file = ctx.input(|i| {
@@ -1058,7 +1147,7 @@ impl eframe::App for ImageViewerApp {
             ctx.request_repaint();
         }
         if self.pending_adjustment.is_some() || self.debouncer.is_computing() {
-            ctx.request_repaint_after(std::time::Duration::from_millis(16));
+            ctx.request_repaint_after(std::time::Duration::from_millis(100));
         }
 
         // 3.1 輪詢背景壓縮檔解壓結果 (非同步響應，UI 零卡頓)
@@ -1079,7 +1168,7 @@ impl eframe::App for ImageViewerApp {
         self.sync_histogram();
         self.sync_style_thumbnails(ctx);
         if self.histogram_pending && self.show_side_panel {
-            ctx.request_repaint_after(std::time::Duration::from_millis(16));
+            ctx.request_repaint_after(std::time::Duration::from_millis(100));
         }
 
         if !self.browsing.fullscreen {
@@ -1329,7 +1418,10 @@ impl eframe::App for ImageViewerApp {
             }
 
             match adjustment_action {
-                Some(crate::panels::AdjustmentAction::Change) => self.queue_toning_preview(),
+                Some(crate::panels::AdjustmentAction::Change) => {
+                    let dragging = ctx.input(|i| i.pointer.any_down());
+                    self.queue_toning_preview_mode(dragging);
+                }
                 Some(crate::panels::AdjustmentAction::Reset)
                 | Some(crate::panels::AdjustmentAction::Cancel) => {
                     if adjustment_action == Some(crate::panels::AdjustmentAction::Reset) {
@@ -1337,6 +1429,7 @@ impl eframe::App for ImageViewerApp {
                     }
                     self.debouncer.cancel_pending();
                     self.pending_adjustment = None;
+                    self.clear_proxy_preview();
                     self.slider_params = AdjustmentParams::default();
                     if let Some(sess) = &mut self.session {
                         sess.cancel_adjustments();
@@ -1346,6 +1439,13 @@ impl eframe::App for ImageViewerApp {
                     self.apply_current_adjustments();
                 }
                 None => {}
+            }
+            // 拖曳放開後，若有尚待升級的代理預覽則立即排入全解析度計算。
+            if self.needs_full_res_upgrade
+                && !ctx.input(|i| i.pointer.any_down())
+                && self.pending_adjustment.is_none()
+            {
+                self.queue_toning_preview_mode(false);
             }
         }
         if self.geometry.is_some() {
@@ -1387,6 +1487,22 @@ impl eframe::App for ImageViewerApp {
                 };
 
                 let active_img_ref = self.session.as_ref().map(|s| s.active_image());
+                let is_opaque = active_img_ref
+                    .as_ref()
+                    .is_some_and(|img| Self::is_image_opaque_cached(&mut self.opacity_cache, img));
+                let left_img_ref = if self.comparison.is_active {
+                    match self.comparison.source {
+                        ComparisonSource::Original => {
+                            self.session.as_ref().map(|s| s.original_image())
+                        }
+                        ComparisonSource::Reference => self.reference_image.clone(),
+                    }
+                } else {
+                    None
+                };
+                let left_is_opaque = left_img_ref.as_ref().is_some_and(|img| {
+                    Self::is_image_opaque_cached(&mut self.left_opacity_cache, img)
+                });
                 let mut canvas_state = CanvasState {
                     hide_controls: self.browsing.fullscreen,
                     texture_region: self.active_display.region,
@@ -1396,9 +1512,11 @@ impl eframe::App for ImageViewerApp {
                     },
                     texture: self.texture.as_ref(),
                     image_dims: dims,
+                    is_opaque,
                     viewport: &mut self.viewport,
                     left_texture: left_tex,
                     left_dims,
+                    left_is_opaque,
                     left_viewport: &mut self.left_viewport,
                     comparison: &mut self.comparison,
                     image_data: active_img_ref.as_deref(),
@@ -1409,6 +1527,71 @@ impl eframe::App for ImageViewerApp {
                 let mut comparison_action = None;
                 let image_rect = CanvasView::show(ui, &mut canvas_state, &mut comparison_action);
                 self.draw_crop_overlay(ui, image_rect);
+
+                if let Some(empty_action) = CanvasView::take_empty_action(ctx) {
+                    match empty_action {
+                        crate::canvas::EmptyCanvasAction::OpenFile => self.open_file_dialog(),
+                        crate::canvas::EmptyCanvasAction::OpenFolder => {
+                            if let Some(path) = rfd::FileDialog::new().pick_folder()
+                                && let Err(error) = self.open_image_path(path)
+                            {
+                                self.status_notification =
+                                    Some((error.to_string(), std::time::Instant::now()));
+                            }
+                        }
+                    }
+                }
+
+                // 畫布右下角非侵入式浮動通知膠囊（不阻擋指標、不影響畫布高度）
+                if !self.browsing.fullscreen
+                    && let Some((msg, ts)) = &self.status_notification
+                    && ts.elapsed().as_secs_f32() < 3.5
+                {
+                    let elapsed = ts.elapsed().as_secs_f32();
+                    let alpha = if elapsed > 2.8 {
+                        ((3.5 - elapsed) / 0.7).clamp(0.0, 1.0)
+                    } else {
+                        1.0
+                    };
+                    let toast_pos = ui.max_rect().right_bottom() - egui::vec2(14.0, 14.0);
+                    let content_rb = ctx.content_rect().right_bottom();
+                    egui::Area::new(egui::Id::unique("canvas_toast"))
+                        .order(egui::Order::Foreground)
+                        .interactable(false)
+                        .anchor(egui::Align2::RIGHT_BOTTOM, toast_pos - content_rb)
+                        .show(ctx, |ui| {
+                            egui::Frame::NONE
+                                .fill(egui::Color32::from_rgba_unmultiplied(
+                                    30,
+                                    30,
+                                    38,
+                                    (228.0 * alpha) as u8,
+                                ))
+                                .stroke(egui::Stroke::new(
+                                    1.0_f32,
+                                    egui::Color32::from_white_alpha((24.0 * alpha) as u8),
+                                ))
+                                .corner_radius(egui::CornerRadius::same(14))
+                                .inner_margin(egui::Margin::symmetric(12, 5))
+                                .show(ui, |ui| {
+                                    ui.label(egui::RichText::new(msg.as_str()).size(12.0).color(
+                                        egui::Color32::from_rgba_unmultiplied(
+                                            238,
+                                            240,
+                                            248,
+                                            (255.0 * alpha) as u8,
+                                        ),
+                                    ));
+                                });
+                        });
+                    if elapsed > 2.8 {
+                        ctx.request_repaint_after(std::time::Duration::from_millis(32));
+                    } else {
+                        ctx.request_repaint_after(std::time::Duration::from_secs_f32(
+                            (2.8 - elapsed).max(0.05),
+                        ));
+                    }
+                }
 
                 match comparison_action {
                     Some(ComparisonAction::ToggleSync) => {

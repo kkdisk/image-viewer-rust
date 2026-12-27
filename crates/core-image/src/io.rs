@@ -82,6 +82,90 @@ pub fn inspect_dimensions_from_memory(bytes: &[u8]) -> Result<(u32, u32), ImageE
     Ok((width, height))
 }
 
+/// 單次開檔解碼結果：一次取得影像像素、動畫旗標與唯讀拍攝元資料，避免重複開檔。
+#[derive(Debug, Clone)]
+pub struct LoadedImageBundle {
+    pub image: DynamicImage,
+    pub animated: bool,
+    pub metadata: crate::exif::PhotoMetadata,
+}
+
+/// 單次開檔載入影像、EXIF 元資料與動畫偵測（GIF／WebP 最多讀兩格）。
+pub fn load_image_bundle<P: AsRef<Path>>(
+    path: P,
+    max_pixels: u64,
+) -> Result<LoadedImageBundle, ImageError> {
+    let path_ref = path.as_ref();
+    // HEIF 家族：平台解碼已套用容器方向，不再依 EXIF 校正以免重複旋轉。
+    if heif::is_heif_path(path_ref) {
+        let image = heif::decode(heif::Source::Path(path_ref), max_pixels)?;
+        let metadata = crate::exif::read_photo_metadata(path_ref);
+        return Ok(LoadedImageBundle {
+            image,
+            animated: false,
+            metadata,
+        });
+    }
+
+    let file = File::open(path_ref)?;
+    let mut buf_reader = BufReader::new(file);
+
+    // 1. 預檢格式與尺寸以防範解壓炸彈
+    let reader = ImageReader::new(&mut buf_reader).with_guessed_format()?;
+    let format = reader.format();
+    let (width, height) = reader.into_dimensions()?;
+    check_pixel_limit(width, height, max_pixels)?;
+
+    // 2. 一次讀取完整 EXIF（方向、相機、拍攝時間）
+    buf_reader.seek(SeekFrom::Start(0))?;
+    let metadata = crate::exif::read_photo_metadata_from_reader(&mut buf_reader);
+    let orientation = metadata.orientation.unwrap_or(1);
+
+    // 3. 僅針對 GIF／WebP 最多讀取兩格判斷是否為動畫
+    let animated = if matches!(format, Some(ImageFormat::Gif | ImageFormat::WebP)) {
+        use image::AnimationDecoder;
+        buf_reader.seek(SeekFrom::Start(0))?;
+        let mut frames = match format {
+            Some(ImageFormat::Gif) => {
+                image::codecs::gif::GifDecoder::new(&mut buf_reader)?.into_frames()
+            }
+            Some(ImageFormat::WebP) => {
+                image::codecs::webp::WebPDecoder::new(&mut buf_reader)?.into_frames()
+            }
+            _ => return Err(ImageError::UnsupportedFormat("未預期的動畫格式".into())),
+        };
+        if let Some(frame) = frames.next() {
+            frame?;
+            match frames.next() {
+                Some(next_frame) => {
+                    next_frame?;
+                    true
+                }
+                None => false,
+            }
+        } else {
+            false
+        }
+    } else {
+        false
+    };
+
+    // 4. 重用已判斷的格式解碼完整影像資料
+    buf_reader.seek(SeekFrom::Start(0))?;
+    let reader = match format {
+        Some(fmt) => ImageReader::with_format(buf_reader, fmt),
+        None => ImageReader::new(buf_reader).with_guessed_format()?,
+    };
+    let decoded = reader.decode()?;
+
+    // 5. 依照 EXIF Orientation 校正方向
+    Ok(LoadedImageBundle {
+        image: apply_orientation(decoded, orientation),
+        animated,
+        metadata,
+    })
+}
+
 /// 載入影像並依據 EXIF 自動校正方向，預設安全上限為 64M 像素
 pub fn load_image<P: AsRef<Path>>(path: P) -> Result<DynamicImage, ImageError> {
     load_image_with_limit(path, MAX_SAFE_PIXELS)
@@ -248,4 +332,27 @@ pub fn save_image_atomic<P: AsRef<Path>>(
         img.write_to(writer, format)?;
         Ok(())
     })
+}
+
+#[cfg(test)]
+mod bundle_tests {
+    use super::*;
+
+    #[test]
+    fn load_image_bundle_matches_individual_helpers() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("sample.png");
+        let img = image::RgbaImage::from_fn(24, 16, |x, y| {
+            image::Rgba([(x * 9) as u8, (y * 12) as u8, 80, 255])
+        });
+        img.save(&path).unwrap();
+
+        let bundle = load_image_bundle(&path, MAX_SAFE_PIXELS).unwrap();
+        assert_eq!(
+            bundle.image.to_rgba8(),
+            load_image(&path).unwrap().to_rgba8()
+        );
+        assert_eq!(bundle.animated, inspect_animation(&path).unwrap());
+        assert_eq!(bundle.metadata, crate::exif::read_photo_metadata(&path));
+    }
 }

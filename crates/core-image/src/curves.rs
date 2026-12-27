@@ -168,9 +168,10 @@ impl CurveSet {
             && self.green.is_identity()
             && self.blue.is_identity()
     }
-    pub fn apply_in_place(&self, image: &mut RgbaImage) {
+    /// 預先合成 RGB 總曲線與紅／綠／藍通道曲線的單一查找表；恆等時回傳 `None`。
+    pub fn combined_lut(&self) -> Option<crate::filters::RgbLut> {
         if self.is_identity() {
-            return;
+            return None;
         }
         let master = self.rgb.lut_with(self.interpolation);
         let channels = [
@@ -178,12 +179,19 @@ impl CurveSet {
             self.green.lut_with(self.interpolation),
             self.blue.lut_with(self.interpolation),
         ];
-        let luts: [[u8; 256]; 3] = std::array::from_fn(|channel| {
-            std::array::from_fn(|value| channels[channel][master[value] as usize])
-        });
+        Some(crate::filters::RgbLut {
+            channels: std::array::from_fn(|channel| {
+                std::array::from_fn(|value| channels[channel][master[value] as usize])
+            }),
+        })
+    }
+    pub fn apply_in_place(&self, image: &mut RgbaImage) {
+        let Some(luts) = self.combined_lut() else {
+            return;
+        };
         image.as_mut().par_chunks_exact_mut(4).for_each(|pixel| {
-            for channel in 0..3 {
-                pixel[channel] = luts[channel][pixel[channel] as usize];
+            for (slot, lut_ch) in pixel[..3].iter_mut().zip(&luts.channels) {
+                *slot = lut_ch[*slot as usize];
             }
         });
     }

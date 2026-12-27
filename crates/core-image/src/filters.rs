@@ -678,6 +678,7 @@ impl BlurSample for u16 {
 }
 
 /// 單列框形模糊（邊緣延伸、整數累加四捨五入），只模糊前 `channels` 個通道，其餘通道原樣複製。
+/// 單次掃描同步維護最多 4 個通道累加器，減少快取未命中並利於自動向量化。
 fn box_blur_line<T: BlurSample>(
     src: &[T],
     dst: &mut [T],
@@ -685,24 +686,30 @@ fn box_blur_line<T: BlurSample>(
     radius: usize,
     channels: usize,
 ) {
-    let last = len - 1;
+    let last = len as isize - 1;
     let width = (2 * radius + 1) as u32;
     let half = width / 2;
-    let at = |i: isize| i.clamp(0, last as isize) as usize * 4;
-    for c in 0..channels {
-        let mut acc: u32 = (-(radius as isize)..=radius as isize)
-            .map(|k| src[at(k) + c].widen())
-            .sum();
-        for x in 0..len {
-            dst[x * 4 + c] = T::narrow((acc + half) / width);
-            let xi = x as isize;
-            acc += src[at(xi + radius as isize + 1) + c].widen();
-            acc -= src[at(xi - radius as isize) + c].widen();
+    let at = |i: isize| i.clamp(0, last) as usize * 4;
+    let mut acc = [0u32; 4];
+    for k in -(radius as isize)..=radius as isize {
+        let base = at(k);
+        for (c, slot) in acc.iter_mut().enumerate().take(channels) {
+            *slot += src[base + c].widen();
         }
     }
-    for c in channels..4 {
-        for x in 0..len {
-            dst[x * 4 + c] = src[x * 4 + c];
+    for x in 0..len {
+        let out_base = x * 4;
+        for (c, slot) in acc.iter_mut().enumerate().take(channels) {
+            dst[out_base + c] = T::narrow((*slot + half) / width);
+        }
+        dst[(out_base + channels)..(out_base + 4)]
+            .copy_from_slice(&src[(out_base + channels)..(out_base + 4)]);
+        let xi = x as isize;
+        let add_base = at(xi + radius as isize + 1);
+        let sub_base = at(xi - radius as isize);
+        for (c, slot) in acc.iter_mut().enumerate().take(channels) {
+            *slot += src[add_base + c].widen();
+            *slot -= src[sub_base + c].widen();
         }
     }
 }
@@ -873,7 +880,7 @@ impl BaseStageCache {
 // 融合核心
 // ---------------------------------------------------------------------------
 
-/// 融合核心參數：快速修復 → 風格 → 白平衡 → 細部調整（曲線由呼叫端最後套用）。
+/// 融合核心參數：快速修復 → 風格 → 白平衡 → 細部調整 → 色調曲線（單次記憶體複製）。
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ColorPipeline {
     pub quick_fix: QuickFixStage,
@@ -883,6 +890,8 @@ pub struct ColorPipeline {
     pub brightness: f32,
     pub contrast: f32,
     pub saturation: f32,
+    /// 已合併的 RGB／通道曲線查找表；`None` 代表恆等。
+    pub curves: Option<RgbLut>,
 }
 
 impl Default for ColorPipeline {
@@ -895,6 +904,7 @@ impl Default for ColorPipeline {
             brightness: 1.0,
             contrast: 1.0,
             saturation: 1.0,
+            curves: None,
         }
     }
 }
@@ -984,7 +994,7 @@ impl PreStage {
     }
 }
 
-/// 融合核心：只複製一次緩衝區；對比不為 1 時多一次平均亮度掃描。Alpha 完全保留。
+/// 融合核心：只複製一次緩衝區；對比不為 1 時多一次平均亮度掃描；曲線直接併入最後 pass。Alpha 完全保留。
 ///
 /// 快速修復與風格皆未啟用時，結果與 0.9.1 的白平衡＋細部調整逐位元組相同。
 pub fn apply_color_pipeline(image: &RgbaImage, cfg: &ColorPipeline) -> RgbaImage {
@@ -998,12 +1008,14 @@ pub fn apply_color_pipeline(image: &RgbaImage, cfg: &ColorPipeline) -> RgbaImage
         saturation: cfg.saturation,
     };
     let fine_active = !fine.is_identity();
-    if pre.is_none() && wb.is_none() && !fine_active {
+    let curves = cfg.curves.filter(|lut| !lut.is_identity());
+    if pre.is_none() && wb.is_none() && !fine_active && curves.is_none() {
         return out;
     }
 
-    // 需要對比時，細部調整須等整張影像的平均亮度，故分兩段掃描。
+    // 需要對比時，平均亮度須在套用曲線前以細部調整前像素計算，因此曲線只融合在最後一個 pass。
     let fuse_fine = fine_active && !fine.needs_contrast();
+    let need_second_pass = fine_active && !fuse_fine;
     out.par_chunks_exact_mut(4).for_each(|pixel| {
         if let Some(pre) = &pre {
             pre.apply(pixel);
@@ -1014,13 +1026,24 @@ pub fn apply_color_pipeline(image: &RgbaImage, cfg: &ColorPipeline) -> RgbaImage
         if fuse_fine {
             fine.apply_pixel(pixel, 127.5);
         }
+        if !need_second_pass && let Some(lut) = &curves {
+            for (slot, lut_ch) in pixel[..3].iter_mut().zip(&lut.channels) {
+                *slot = lut_ch[*slot as usize];
+            }
+        }
     });
 
-    if fine_active && !fuse_fine {
+    if need_second_pass {
         let (width, height) = out.dimensions();
         let mean = fine.mean_luma(out.as_raw(), 4, width, height);
-        out.par_chunks_exact_mut(4)
-            .for_each(|pixel| fine.apply_pixel(pixel, mean));
+        out.par_chunks_exact_mut(4).for_each(|pixel| {
+            fine.apply_pixel(pixel, mean);
+            if let Some(lut) = &curves {
+                for (slot, lut_ch) in pixel[..3].iter_mut().zip(&lut.channels) {
+                    *slot = lut_ch[*slot as usize];
+                }
+            }
+        });
     }
     out
 }
@@ -1064,5 +1087,82 @@ mod tests {
         hist[200] = 50;
         assert_eq!(percentile_bounds(&hist, 0.005, 0.995), (10, 200));
         assert_eq!(percentile_bounds(&[0; 256], 0.01, 0.99), (0, 255));
+    }
+
+    #[test]
+    fn fused_curves_match_separate_curve_pass_byte_for_byte() {
+        use crate::curves::{Curve, CurvePoint, CurveSet};
+        let image = RgbaImage::from_fn(48, 32, |x, y| {
+            image::Rgba([
+                ((x * 5) % 256) as u8,
+                ((y * 7) % 256) as u8,
+                (((x + y) * 3) % 256) as u8,
+                ((x * 11) % 256) as u8,
+            ])
+        });
+        let curves = CurveSet {
+            rgb: Curve::new(&[
+                CurvePoint {
+                    input: 0,
+                    output: 8,
+                },
+                CurvePoint {
+                    input: 96,
+                    output: 120,
+                },
+                CurvePoint {
+                    input: 255,
+                    output: 248,
+                },
+            ])
+            .unwrap(),
+            red: Curve::new(&[
+                CurvePoint {
+                    input: 0,
+                    output: 0,
+                },
+                CurvePoint {
+                    input: 128,
+                    output: 145,
+                },
+                CurvePoint {
+                    input: 255,
+                    output: 255,
+                },
+            ])
+            .unwrap(),
+            ..Default::default()
+        };
+        let curve_lut = curves.combined_lut();
+        for contrast in [1.0, 1.35] {
+            let separate_cfg = ColorPipeline {
+                quick_fix: QuickFixStage::compute(
+                    &image,
+                    QuickFixFlags {
+                        auto_enhance: true,
+                        ..Default::default()
+                    },
+                ),
+                style: Some(StyleSelection::new(StyleId::WarmVintage, 75)),
+                temperature: 15,
+                tint: -8,
+                brightness: 1.08,
+                contrast,
+                saturation: 1.12,
+                curves: None,
+            };
+            let mut separate = apply_color_pipeline(&image, &separate_cfg);
+            curves.apply_in_place(&mut separate);
+
+            let fused_cfg = ColorPipeline {
+                curves: curve_lut,
+                ..separate_cfg
+            };
+            let fused = apply_color_pipeline(&image, &fused_cfg);
+            assert_eq!(
+                fused, separate,
+                "contrast={contrast} 時曲線融合應逐位元組一致"
+            );
+        }
     }
 }

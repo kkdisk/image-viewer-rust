@@ -49,14 +49,31 @@ impl FilmstripPanel {
                     .inner_margin(Margin::symmetric(10, 6)),
             )
             .show(ui, |ui| {
+                // 頂部細緻分隔線
+                let panel_rect = ui.max_rect();
+                ui.painter().line_segment(
+                    [
+                        pos2(panel_rect.left() - 10.0, panel_rect.top() - 6.0),
+                        pos2(panel_rect.right() + 10.0, panel_rect.top() - 6.0),
+                    ],
+                    Stroke::new(1.0_f32, ThemeColors::STROKE_SUBTLE),
+                );
                 // 頂部小工具列
                 ui.horizontal(|ui| {
+                    let (icon_rect, _) =
+                        ui.allocate_exact_size(vec2(14.0, 14.0), egui::Sense::hover());
+                    crate::icons::paint(
+                        ui.painter(),
+                        icon_rect,
+                        crate::icons::Icon::Filmstrip,
+                        ThemeColors::TEXT_SECONDARY,
+                    );
                     let count_text = if playlist.is_empty() {
-                        "🎞 縮圖列表 (無檔案)".to_owned()
+                        "縮圖列表（無檔案）".to_owned()
                     } else if let Some(idx) = playlist.current_index() {
-                        format!("🎞 縮圖列表 ({} / {})", idx + 1, playlist.len())
+                        format!("縮圖列表（{} / {}）", idx + 1, playlist.len())
                     } else {
-                        format!("🎞 縮圖列表 (共 {} 張)", playlist.len())
+                        format!("縮圖列表（共 {} 張）", playlist.len())
                     };
 
                     ui.label(
@@ -66,11 +83,25 @@ impl FilmstripPanel {
                     );
 
                     if !playlist.is_empty() {
-                        ui.add_space(8.0);
-                        if ui.small_button("◀ 上一張").clicked() {
+                        ui.add_space(6.0);
+                        if crate::icons::icon_toggle_button(
+                            ui,
+                            crate::icons::Icon::ChevronLeft,
+                            false,
+                            "上一張",
+                        )
+                        .clicked()
+                        {
                             on_navigate(-1);
                         }
-                        if ui.small_button("下一張 ▶").clicked() {
+                        if crate::icons::icon_toggle_button(
+                            ui,
+                            crate::icons::Icon::ChevronRight,
+                            false,
+                            "下一張",
+                        )
+                        .clicked()
+                        {
                             on_navigate(1);
                         }
                     }
@@ -85,88 +116,108 @@ impl FilmstripPanel {
                 ui.add_space(4.0);
 
                 let card_edge = (ui.available_height() - 12.0).clamp(48.0, 164.0);
-                // 橫向縮圖滾動區
+                // 橫向縮圖滾動區（僅配置與繪製可見範圍卡片，支援萬張相簿流暢捲動）
                 ScrollArea::horizontal()
                     .auto_shrink([false, false])
-                    .show(ui, |ui| {
-                        ui.horizontal(|ui| {
-                            let curr_idx = playlist.current_index();
-                            let card_size = vec2(card_edge, card_edge);
+                    .show_viewport(ui, |ui, viewport| {
+                        let count = playlist.len();
+                        if count == 0 {
+                            return;
+                        }
+                        let curr_idx = playlist.current_index();
+                        let card_size = vec2(card_edge, card_edge);
+                        let gap = ui.spacing().item_spacing.x;
+                        let stride = card_edge + gap;
+                        let total_width = (count as f32 * stride - gap).max(card_edge);
+                        let (strip_rect, _) = ui.allocate_exact_size(
+                            vec2(total_width, card_edge),
+                            egui::Sense::hover(),
+                        );
 
-                            for (idx, path) in playlist.files().iter().enumerate() {
-                                let is_selected = curr_idx == Some(idx);
-                                let (rect, response) =
-                                    ui.allocate_exact_size(card_size, egui::Sense::click());
+                        if recenter && let Some(idx) = curr_idx {
+                            let target_rect = Rect::from_min_size(
+                                pos2(strip_rect.left() + idx as f32 * stride, strip_rect.top()),
+                                card_size,
+                            );
+                            ui.scroll_to_rect(target_rect, Some(Align::Center));
+                        }
 
-                                if is_selected && recenter {
-                                    response.scroll_to_me(Some(Align::Center));
-                                }
+                        let first = ((viewport.min.x / stride).floor() as isize - 2)
+                            .clamp(0, count as isize) as usize;
+                        let last = ((viewport.max.x / stride).ceil() as isize + 2)
+                            .clamp(0, count as isize) as usize;
 
-                                // 背景底板
-                                let bg_color = if is_selected {
-                                    ThemeColors::BG_WIDGET_ACTIVE
-                                } else if response.hovered() {
-                                    ThemeColors::BG_WIDGET_HOVER
-                                } else {
-                                    ThemeColors::BG_WIDGET
-                                };
-                                ui.painter()
-                                    .rect_filled(rect, CornerRadius::same(4), bg_color);
+                        for idx in first..last {
+                            let path = &playlist.files()[idx];
+                            let is_selected = curr_idx == Some(idx);
+                            let rect = Rect::from_min_size(
+                                pos2(strip_rect.left() + idx as f32 * stride, strip_rect.top()),
+                                card_size,
+                            );
+                            let response = ui.interact(
+                                rect,
+                                ui.scope_id().with(("filmstrip_item", idx)),
+                                egui::Sense::click(),
+                            );
 
-                                // 取得或請求縮圖：僅當可見或處於目前鄰近範圍內時優先向後台發起載入，其餘僅查快取
-                                let is_visible = ui.is_rect_visible(rect);
-                                let is_near = if let Some(c) = curr_idx {
-                                    (idx as isize - c as isize).abs() <= 10
-                                } else {
-                                    idx < 15
-                                };
+                            // 背景底板
+                            let bg_color = if is_selected {
+                                ThemeColors::BG_WIDGET_ACTIVE
+                            } else if response.hovered() {
+                                ThemeColors::BG_WIDGET_HOVER
+                            } else {
+                                ThemeColors::BG_CARD
+                            };
+                            ui.painter()
+                                .rect_filled(rect, CornerRadius::same(6), bg_color);
 
-                                let tex_opt = if is_visible || is_near {
-                                    thumbnail_mgr.get_or_request(path)
-                                } else {
-                                    thumbnail_mgr.get_cached(path)
-                                };
+                            let tex_opt = thumbnail_mgr.get_or_request(path);
 
-                                if let Some(tex) = tex_opt {
-                                    let img_rect = fitted_rect(rect.shrink(4.0), tex.size_vec2());
-                                    ui.painter().image(
-                                        tex.id(),
-                                        img_rect,
-                                        Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
-                                        egui::Color32::WHITE,
-                                    );
-                                } else {
-                                    // 載入中佔位顯示
-                                    ui.painter().text(
-                                        rect.center(),
-                                        egui::Align2::CENTER_CENTER,
-                                        "⏳",
-                                        egui::FontId::proportional(16.0),
-                                        ThemeColors::TEXT_MUTED,
-                                    );
-                                }
-
-                                // 邊框高亮
-                                let border_stroke = if is_selected {
-                                    Stroke::new(2.0_f32, ThemeColors::ACCENT)
-                                } else if response.hovered() {
-                                    Stroke::new(1.0_f32, ThemeColors::ACCENT_HOVER)
-                                } else {
-                                    Stroke::new(1.0_f32, ThemeColors::BORDER)
-                                };
-                                ui.painter().rect_stroke(
-                                    rect,
+                            if let Some(tex) = tex_opt {
+                                let img_rect = fitted_rect(rect.shrink(4.0), tex.size_vec2());
+                                egui::Image::new(tex)
+                                    .corner_radius(CornerRadius::same(4))
+                                    .paint_at(ui, img_rect);
+                            } else {
+                                // 柔和圓角骨架佔位方塊
+                                ui.painter().rect_filled(
+                                    rect.shrink(6.0),
                                     CornerRadius::same(4),
-                                    border_stroke,
-                                    egui::StrokeKind::Middle,
+                                    ThemeColors::BG_WIDGET,
                                 );
-
-                                // 點擊卡片切換
-                                if response.clicked() {
-                                    on_select(idx);
-                                }
                             }
-                        });
+
+                            // 邊框高亮與選中底部藍色指示條
+                            let border_stroke = if is_selected {
+                                Stroke::new(1.8_f32, ThemeColors::ACCENT)
+                            } else if response.hovered() {
+                                Stroke::new(1.0_f32, ThemeColors::ACCENT_HOVER)
+                            } else {
+                                Stroke::new(1.0_f32, ThemeColors::STROKE_SUBTLE)
+                            };
+                            ui.painter().rect_stroke(
+                                rect,
+                                CornerRadius::same(6),
+                                border_stroke,
+                                egui::StrokeKind::Middle,
+                            );
+                            if is_selected {
+                                let bar = Rect::from_center_size(
+                                    pos2(rect.center().x, rect.bottom() - 2.0),
+                                    vec2((rect.width() * 0.5).max(16.0), 2.5),
+                                );
+                                ui.painter().rect_filled(
+                                    bar,
+                                    CornerRadius::same(2),
+                                    ThemeColors::ACCENT_HOVER,
+                                );
+                            }
+
+                            // 點擊卡片切換
+                            if response.clicked() {
+                                on_select(idx);
+                            }
+                        }
                     });
             });
         if ctx.input(|i| i.pointer.primary_down() || i.pointer.any_released()) {
@@ -274,6 +325,43 @@ mod tests {
         assert!(
             (resized_top - restored_top).abs() < 1.0,
             "重建介面必須恢復拖曳後的高度"
+        );
+    }
+
+    #[test]
+    fn large_playlist_filmstrip_only_draws_visible_cards() {
+        let ctx = egui::Context::default();
+        crate::theme::apply_theme(&ctx);
+        let mut playlist = ImagePlaylist::new();
+        let paths: Vec<_> = (0..20_000)
+            .map(|i| std::path::PathBuf::from(format!("相片_{i}.png")))
+            .collect();
+        playlist.set_custom_list(paths);
+        let mut manager = ThumbnailManager::new();
+        let mut height = 110.0;
+        let output = ctx.run_test_pass(
+            egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(800.0, 600.0))),
+                ..Default::default()
+            },
+            |ctx| {
+                ctx.root_ui(|ui| {
+                    FilmstripPanel::show(
+                        ui,
+                        &mut true,
+                        &playlist,
+                        &mut manager,
+                        &mut |_| {},
+                        &mut height,
+                        &mut |_| {},
+                    );
+                });
+            },
+        );
+        assert!(
+            output.shapes.len() < 300,
+            "虛擬化縮圖列不得繪製整份清單：shapes={}",
+            output.shapes.len()
         );
     }
 }

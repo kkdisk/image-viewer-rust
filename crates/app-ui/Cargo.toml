@@ -22,7 +22,6 @@ eframe = { version = "0.37", default-features = false, features = ["accesskit", 
 # 0.37 起單色 emoji 字型需明確開啟；未開時選單與面板的圖示會顯示成方框。
 egui = { version = "0.37", features = ["monochrome_emoji_fonts"] }
 image.workspace = true
-tokio.workspace = true
 anyhow.workspace = true
 rfd.workspace = true
 trash.workspace = true
@@ -37,3 +36,4 @@ zip.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 arboard = { version = "=3.7.0", default-features = false, features = ["image-data"] }
+raw-window-handle = "0.6.2"

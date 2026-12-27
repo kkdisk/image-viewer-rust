@@ -1,3 +1,15 @@
+## 效能優化與 UI 現代化（第 1–3 批，2026-12-27，使用者授權）
+
+計畫見 plan.md 同名章節。各批均獨立通過 `cargo test --workspace`、`cargo clippy --all-targets -- -D warnings` 與 `cargo fmt --check`。
+
+- [x] 第 1 批（依賴瘦身＋高收益渲染效能＋原生深色標題列）：移除未用 `tokio`、新增已鎖定 `raw-window-handle = "0.6.2"`；棋盤格改 GPU `2×2` Repeat 紋理單 Quad＋不透明快取跳過；Filmstrip `show_viewport` 橫向虛擬化；標題變更才送 OS 指令；七個背景工作器事件驅動 `request_repaint()`；直方圖折線合批 `Shape::line`；Windows 原生深色標題列＋三層深色 token＋柔和陰影；修正 `AboutDialog` 為 OpenGL (Glow)。新增 `checkerboard_uses_single_tiled_quad_at_high_zoom`、`large_playlist_filmstrip_only_draws_visible_cards`。
+- [x] 第 2 批（核心解碼＋調色融合＋代理預覽＋縮放／縮圖／查重加速）：`load_image_bundle` 單次開檔管線＋`FileInfo::from_loaded`＋`playlist.rs` `DirEntry::metadata()`；`document_io.rs` 同目錄切圖零深拷貝＋有界預解碼快取（≤2 張、≤128 MiB）；曲線 LUT 併入 `ColorPipeline` 單 pass＋`box_blur_line` 通道合併；>4MP 拖曳啟用 `AdjustProxy`（長邊 ≤1600px，放開自動升級）；`geometry.rs` 不透明快速路徑＋平行預乘／反預乘；`display_preview.rs` 平行預乘／反預乘；縮圖執行緒數自適應 `(n/2).clamp(2, 6)`；查重 `dct_2d_low_freq` 堆疊低頻計算＋ExactMd5 同大小預篩。新增 5 項核心與快取回歸測試（含逐位元組曲線融合與 32×32 DCT 對照）。
+- [x] 第 3 批（純 Rust 向量圖示＋版面精簡＋修圖元件精修）：新增 `crates/app-ui/src/icons.rs`；`MenuBar` 統一圖示與右對齊快捷鍵＋右側 Ghost 快捷切換按鈕；`show_photo_toolbar` 收斂至 36pt、`StatusBar` 收斂至 56pt（狀態圓點＋膠囊縮放組）＋畫布右下角非侵入式浮動 Toast；風格卡圓角裁切、調整／資訊卡片化、色溫／色調漸層指示條＋雙擊標籤重設；曲線背景亮度直方圖＋對角參考線＋雙層控制點；縮圖列與網格改圓角骨架佔位與底部藍條；雙圖比對 HUD 改自適應 `Area`＋品牌化虛線空狀態引導卡。新增 `all_vector_icons_paint_cleanly`。
+- [x] 同步更新 `docs/SPEC_FLUENT_UI_MODERNIZATION.md`（對齊 `egui/eframe 0.37 + Glow` 與 0.10.x–0.11.x 入口）。
+- [x] 最終全量校驗：271 項測試通過、0 失敗、10 項預設忽略；Clippy 零警告；`cargo fmt --check` 與 `git diff --check` 通過；`cargo build --release -p app-ui` 成功，執行檔 `10,535,424` 位元組（10.05 MiB）。
+- [x] 升版 `0.12.0`：更新 `Cargo.toml`、`Cargo.lock`、`CHANGELOG.md`、`README.md`，使用者授權執行 `git commit`／`tag`（`v0.12.0`）／`push`。
+- [ ] 原生桌面驗收：深色標題列、向量圖示清晰度、浮動 Toast／雙圖 HUD／空狀態觀感、大圖滑桿拖曳流暢度與連續翻頁手感（待使用者操作確認）。
+
 ## 相依套件升級（2026-12-01，使用者授權規劃並執行）
 
 計畫見 plan.md 同名章節。

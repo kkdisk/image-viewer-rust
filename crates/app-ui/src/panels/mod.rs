@@ -80,7 +80,8 @@ impl MenuBar {
             .frame(
                 egui::Frame::NONE
                     .fill(ThemeColors::BG_PANEL)
-                    .inner_margin(Margin::symmetric(10, 4)),
+                    .inner_margin(Margin::symmetric(10, 4))
+                    .stroke(Stroke::NONE),
             )
             .show(ui, |ui| {
                 // 自訂頂部選單列專屬樣式：高對比清晰文字、平時透明底、平滑懸停底色
@@ -89,27 +90,43 @@ impl MenuBar {
                 menu_style.visuals.widgets.inactive.bg_stroke = Stroke::NONE;
                 menu_style.visuals.widgets.inactive.fg_stroke =
                     Stroke::new(1.0_f32, Color32::from_rgb(235, 235, 242));
-                menu_style.visuals.widgets.hovered.bg_fill = Color32::from_rgb(45, 45, 52);
+                menu_style.visuals.widgets.hovered.bg_fill = ThemeColors::BG_WIDGET_HOVER;
                 menu_style.visuals.widgets.hovered.bg_stroke = Stroke::NONE;
                 menu_style.visuals.widgets.hovered.fg_stroke = Stroke::new(1.0_f32, Color32::WHITE);
-                menu_style.visuals.widgets.open.bg_fill = ThemeColors::ACCENT;
-                menu_style.visuals.widgets.open.bg_stroke = Stroke::NONE;
-                menu_style.visuals.widgets.open.fg_stroke = Stroke::new(1.0_f32, Color32::WHITE);
+                menu_style.visuals.widgets.open.bg_fill = ThemeColors::ACCENT_SOFT;
+                menu_style.visuals.widgets.open.bg_stroke =
+                    Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(59, 130, 246, 110));
+                menu_style.visuals.widgets.open.fg_stroke =
+                    Stroke::new(1.0_f32, ThemeColors::ACCENT_HOVER);
                 menu_style.spacing.button_padding = egui::vec2(8.0, 4.0);
+
+                use crate::icons::{Icon, icon_toggle_button, menu_item};
 
                 egui::MenuBar::new().ui(ui, |ui| {
                     ui.menu_button("檔案", |ui| {
-                        if ui.button("📂 開啟圖片 (Open)...       Ctrl+O").clicked() {
+                        ui.set_min_width(232.0);
+                        if menu_item(
+                            ui,
+                            Some(Icon::FolderOpen),
+                            "開啟圖片…",
+                            Some("Ctrl+O"),
+                            true,
+                        )
+                        .clicked()
+                        {
                             triggered_action = Some(MenuAction::Open);
                             ui.close();
                         }
-                        if ui.button("開啟資料夾…").clicked() {
+                        if menu_item(ui, Some(Icon::Folder), "開啟資料夾…", None, true).clicked()
+                        {
                             triggered_action = Some(MenuAction::OpenFolder);
                             ui.close();
                         }
                         ui.menu_button("最近開啟", |ui| {
                             if state.recent.is_empty() {
-                                ui.label("尚無最近項目");
+                                ui.label(
+                                    RichText::new("尚無最近項目").color(ThemeColors::TEXT_MUTED),
+                                );
                             }
                             for (index, entry) in state.recent.iter().enumerate() {
                                 let label = entry
@@ -128,95 +145,129 @@ impl MenuBar {
                             }
                             if !state.recent.is_empty() {
                                 ui.separator();
-                                if ui.button("清除最近清單").clicked() {
+                                if menu_item(ui, Some(Icon::Trash), "清除最近清單", None, true)
+                                    .clicked()
+                                {
                                     triggered_action = Some(MenuAction::ClearRecent);
                                     ui.close();
                                 }
                             }
                         });
-                        if ui.button("💾 儲存變更 (Save)          Ctrl+S").clicked() {
+                        ui.separator();
+                        if menu_item(ui, Some(Icon::Save), "儲存變更", Some("Ctrl+S"), true)
+                            .clicked()
+                        {
                             triggered_action = Some(MenuAction::Save);
                             ui.close();
                         }
-                        if ui
-                            .button("📝 另存新檔 (Save As)...  Ctrl+Shift+S")
-                            .clicked()
+                        if menu_item(
+                            ui,
+                            Some(Icon::SaveAs),
+                            "另存新檔…",
+                            Some("Ctrl+Shift+S"),
+                            true,
+                        )
+                        .clicked()
                         {
                             triggered_action = Some(MenuAction::SaveAs);
                             ui.close();
                         }
-                        if ui.button("匯出副本…").clicked() {
+                        if menu_item(ui, Some(Icon::Export), "匯出副本…", None, true).clicked()
+                        {
                             triggered_action = Some(MenuAction::Export);
                             ui.close();
                         }
                         ui.separator();
-                        if ui.button("❌ 結束 (Exit)").clicked() {
+                        if menu_item(ui, Some(Icon::Exit), "結束", None, true).clicked() {
                             triggered_action = Some(MenuAction::Exit);
                             ui.close();
                         }
                     });
 
                     ui.menu_button("編輯", |ui| {
-                        if ui.button("裁切圖片…").clicked() {
+                        ui.set_min_width(232.0);
+                        if menu_item(ui, Some(Icon::Crop), "裁切圖片…", None, true).clicked()
+                        {
                             triggered_action = Some(MenuAction::Crop);
                             ui.close();
                         }
-                        if ui.button("變更圖片尺寸…").clicked() {
+                        if menu_item(ui, Some(Icon::Resize), "變更圖片尺寸…", None, true).clicked()
+                        {
                             triggered_action = Some(MenuAction::Resize);
                             ui.close();
                         }
-                        for (label, transform) in [
-                            ("順時針旋轉 90 度", crate::convenience::Transform::Clockwise),
+                        ui.separator();
+                        for (icon, label, transform) in [
                             (
+                                Icon::RotateCw,
+                                "順時針旋轉 90 度",
+                                crate::convenience::Transform::Clockwise,
+                            ),
+                            (
+                                Icon::RotateCcw,
                                 "逆時針旋轉 90 度",
                                 crate::convenience::Transform::Counterclockwise,
                             ),
-                            ("水平翻轉", crate::convenience::Transform::Horizontal),
-                            ("垂直翻轉", crate::convenience::Transform::Vertical),
+                            (
+                                Icon::FlipH,
+                                "水平翻轉",
+                                crate::convenience::Transform::Horizontal,
+                            ),
+                            (
+                                Icon::FlipV,
+                                "垂直翻轉",
+                                crate::convenience::Transform::Vertical,
+                            ),
                         ] {
-                            if ui.button(label).clicked() {
+                            if menu_item(ui, Some(icon), label, None, true).clicked() {
                                 triggered_action = Some(MenuAction::Transform(transform));
                                 ui.close();
                             }
                         }
-                        if ui
-                            .add_enabled(
-                                state.can_copy_image,
-                                egui::Button::new("複製圖片       Ctrl+C"),
-                            )
-                            .on_disabled_hover_text(
-                                "請先開啟圖片、套用或取消預覽，並等待目前工作完成",
-                            )
-                            .on_hover_text("複製已套用編輯的完整解析度影像，可貼到聊天或文件")
-                            .clicked()
+                        ui.separator();
+                        if menu_item(
+                            ui,
+                            Some(Icon::Copy),
+                            "複製圖片",
+                            Some("Ctrl+C"),
+                            state.can_copy_image,
+                        )
+                        .on_disabled_hover_text("請先開啟圖片、套用或取消預覽，並等待目前工作完成")
+                        .on_hover_text("複製已套用編輯的完整解析度影像，可貼到聊天或文件")
+                        .clicked()
                         {
                             triggered_action = Some(MenuAction::CopyImage);
                             ui.close();
                         }
-                        if ui.button("複製來源路徑       Ctrl+Shift+C").clicked() {
+                        if menu_item(
+                            ui,
+                            Some(Icon::Link),
+                            "複製來源路徑",
+                            Some("Ctrl+Shift+C"),
+                            true,
+                        )
+                        .clicked()
+                        {
                             triggered_action = Some(MenuAction::CopyPath);
                             ui.close();
                         }
-                        let undo_btn = ui.add_enabled(
-                            state.can_undo,
-                            egui::Button::new("↩ 復原 (Undo)    Ctrl+Z"),
-                        );
-                        if undo_btn.clicked() {
+                        ui.separator();
+                        if menu_item(ui, Some(Icon::Undo), "復原", Some("Ctrl+Z"), state.can_undo)
+                            .clicked()
+                        {
                             triggered_action = Some(MenuAction::Undo);
                             ui.close();
                         }
-
-                        let redo_btn = ui.add_enabled(
-                            state.can_redo,
-                            egui::Button::new("↪ 重做 (Redo)    Ctrl+Y"),
-                        );
-                        if redo_btn.clicked() {
+                        if menu_item(ui, Some(Icon::Redo), "重做", Some("Ctrl+Y"), state.can_redo)
+                            .clicked()
+                        {
                             triggered_action = Some(MenuAction::Redo);
                             ui.close();
                         }
                     });
 
                     ui.menu_button("檢視", |ui| {
+                        ui.set_min_width(240.0);
                         ui.menu_button("縮放取樣", |ui| {
                             for mode in [
                                 crate::preferences::SamplingMode::Fast,
@@ -232,11 +283,21 @@ impl MenuBar {
                                 }
                             }
                         });
-                        if ui.button("重新整理並重載（F5）").clicked() {
+                        if menu_item(ui, Some(Icon::Refresh), "重新整理並重載", Some("F5"), true)
+                            .clicked()
+                        {
                             triggered_action = Some(MenuAction::Refresh);
                             ui.close();
                         }
-                        if ui.button("開始／停止幻燈片（空白鍵）").clicked() {
+                        if menu_item(
+                            ui,
+                            Some(Icon::Play),
+                            "開始／停止幻燈片",
+                            Some("空白鍵"),
+                            true,
+                        )
+                        .clicked()
+                        {
                             triggered_action = Some(MenuAction::Slideshow);
                             ui.close();
                         }
@@ -265,7 +326,10 @@ impl MenuBar {
                                 triggered_action = Some(MenuAction::SlideRandom);
                             }
                         });
-                        if ui.button("移至回收桶（Delete）").clicked() {
+                        ui.separator();
+                        if menu_item(ui, Some(Icon::Trash), "移至回收桶", Some("Delete"), true)
+                            .clicked()
+                        {
                             triggered_action = Some(MenuAction::Delete);
                             ui.close();
                         }
@@ -275,11 +339,14 @@ impl MenuBar {
                         {
                             triggered_action = Some(MenuAction::ConfirmDelete);
                         }
-                        if ui.button("圖片資訊（唯讀）").clicked() {
+                        if menu_item(ui, Some(Icon::Info), "圖片資訊（唯讀）", None, true).clicked()
+                        {
                             triggered_action = Some(MenuAction::Info);
                             ui.close();
                         }
-                        if ui.button("全螢幕（F11）").clicked() {
+                        if menu_item(ui, Some(Icon::Fullscreen), "全螢幕", Some("F11"), true)
+                            .clicked()
+                        {
                             triggered_action = Some(MenuAction::Fullscreen);
                             ui.close();
                         }
@@ -314,35 +381,38 @@ impl MenuBar {
                                     }));
                             }
                         });
-                        ui.checkbox(state.show_side_panel, "調整／資訊側欄");
-                        ui.checkbox(state.show_filmstrip, "底部縮圖列表 (Filmstrip)");
-                        ui.checkbox(state.magnifier_enabled, "🔎 局部放大鏡 (Magnifier)      M");
                         ui.separator();
-                        ui.checkbox(
-                            state.is_side_by_side,
-                            "🔀 雙圖分割比對 (Side-by-Side)  Ctrl+D",
-                        );
+                        ui.checkbox(state.show_side_panel, "調整／資訊側欄");
+                        ui.checkbox(state.show_filmstrip, "底部縮圖列");
+                        ui.checkbox(state.magnifier_enabled, "局部放大鏡（M）");
+                        ui.checkbox(state.is_side_by_side, "雙圖分割比對（Ctrl+D）");
                         if *state.is_side_by_side {
-                            ui.checkbox(state.sync_viewport, "  └ 🔗 同步平移與縮放");
+                            ui.checkbox(state.sync_viewport, "  └ 同步平移與縮放");
                         }
                         ui.separator();
-                        if ui.button("🔍 100% 原始尺寸 (1)").clicked() {
+                        if menu_item(ui, Some(Icon::ActualSize), "100% 原始尺寸", Some("1"), true)
+                            .clicked()
+                        {
                             triggered_action = Some(MenuAction::Reset100);
                             ui.close();
                         }
-                        if ui.button("📐 符合視窗 (0 / F)").clicked() {
+                        if menu_item(ui, Some(Icon::FitWindow), "符合視窗", Some("0 / F"), true)
+                            .clicked()
+                        {
                             triggered_action = Some(MenuAction::ResetFit);
                             ui.close();
                         }
                     });
 
                     ui.menu_button("工具", |ui| {
-                        if ui.button("匯入調色預設集…").clicked() {
+                        ui.set_min_width(220.0);
+                        if menu_item(ui, Some(Icon::Palette), "匯入調色預設集…", None, true)
+                            .clicked()
+                        {
                             triggered_action = Some(MenuAction::ImportPreset);
                             ui.close();
                         }
-                        if ui
-                            .button("匯出調色預設集…")
+                        if menu_item(ui, Some(Icon::Export), "匯出調色預設集…", None, true)
                             .on_hover_text(
                                 "只保存白平衡、細部調整與色調曲線；不含快速修復與熱門風格",
                             )
@@ -352,8 +422,7 @@ impl MenuBar {
                             ui.close();
                         }
                         ui.separator();
-                        if ui
-                            .button("👥 重複圖片檢查器 (Duplicate Finder)...")
+                        if menu_item(ui, Some(Icon::Duplicate), "重複圖片檢查器…", None, true)
                             .clicked()
                         {
                             triggered_action = Some(MenuAction::DuplicateFinder);
@@ -362,16 +431,80 @@ impl MenuBar {
                     });
 
                     ui.menu_button("說明", |ui| {
-                        if ui.button("快捷鍵說明（F1）").clicked() {
+                        ui.set_min_width(210.0);
+                        if menu_item(ui, Some(Icon::Help), "快捷鍵說明", Some("F1"), true).clicked()
+                        {
                             triggered_action = Some(MenuAction::Shortcuts);
                             ui.close();
                         }
-                        if ui.button("ℹ 關於 Rust Image Viewer").clicked() {
+                        if menu_item(ui, Some(Icon::About), "關於 Rust Image Viewer", None, true)
+                            .clicked()
+                        {
                             triggered_action = Some(MenuAction::About);
                             ui.close();
                         }
                     });
+
+                    // 右側精巧 Ghost 快捷切換按鈕群
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.spacing_mut().item_spacing.x = 3.0;
+                        if icon_toggle_button(ui, Icon::Fullscreen, false, "切換全螢幕（F11）")
+                            .clicked()
+                        {
+                            triggered_action = Some(MenuAction::Fullscreen);
+                        }
+                        if icon_toggle_button(
+                            ui,
+                            Icon::Compare,
+                            *state.is_side_by_side,
+                            "雙圖分割比對（Ctrl+D）",
+                        )
+                        .clicked()
+                        {
+                            *state.is_side_by_side = !*state.is_side_by_side;
+                        }
+                        if icon_toggle_button(
+                            ui,
+                            Icon::Magnifier,
+                            *state.magnifier_enabled,
+                            "局部放大鏡（M）",
+                        )
+                        .clicked()
+                        {
+                            *state.magnifier_enabled = !*state.magnifier_enabled;
+                        }
+                        if icon_toggle_button(
+                            ui,
+                            Icon::Filmstrip,
+                            *state.show_filmstrip,
+                            "切換底部縮圖列",
+                        )
+                        .clicked()
+                        {
+                            *state.show_filmstrip = !*state.show_filmstrip;
+                        }
+                        if icon_toggle_button(
+                            ui,
+                            Icon::Sliders,
+                            *state.show_side_panel,
+                            "切換調整／資訊側欄",
+                        )
+                        .clicked()
+                        {
+                            *state.show_side_panel = !*state.show_side_panel;
+                        }
+                    });
                 });
+
+                // 選單列底部細緻高光分隔線
+                let rect = ui.max_rect();
+                ui.painter().line_segment(
+                    [
+                        egui::pos2(rect.left() - 10.0, rect.bottom() + 4.0),
+                        egui::pos2(rect.right() + 10.0, rect.bottom() + 4.0),
+                    ],
+                    Stroke::new(1.0_f32, ThemeColors::STROKE_SUBTLE),
+                );
             });
 
         triggered_action
@@ -433,9 +566,11 @@ impl AboutDialog {
                 ui.add_space(6.0);
 
                 ui.label(
-                    RichText::new("• ⚡ 硬體加速：WGPU 與 egui 流暢 60+ FPS 縮放與平移畫布")
-                        .size(12.0)
-                        .color(ThemeColors::TEXT_SECONDARY),
+                    RichText::new(
+                        "• ⚡ 硬體加速：OpenGL (Glow) 與 egui 流暢 60+ FPS 縮放與平移畫布",
+                    )
+                    .size(12.0)
+                    .color(ThemeColors::TEXT_SECONDARY),
                 );
                 ui.label(
                     RichText::new("• ⚙ 平行運算：Rayon 多執行緒微調（白平衡、曝光、對比、飽和度）")
@@ -567,144 +702,226 @@ impl AdjustmentPanel {
             return;
         }
 
+        let card_frame = || {
+            egui::Frame::NONE
+                .fill(ThemeColors::BG_CARD)
+                .corner_radius(CornerRadius::same(8))
+                .stroke(Stroke::new(1.0_f32, ThemeColors::STROKE_SUBTLE))
+                .inner_margin(Margin::same(8))
+        };
+        let draw_gradient_bar = |ui: &mut egui::Ui, left: Color32, mid: Color32, right: Color32| {
+            let w = (ui.available_width() - 4.0).max(40.0);
+            let (rect, _) = ui.allocate_exact_size(egui::vec2(w, 3.0), egui::Sense::hover());
+            let mut mesh = egui::Mesh::default();
+            let mid_x = rect.center().x;
+            for (i, (x0, x1, c0, c1)) in [
+                (rect.left(), mid_x, left, mid),
+                (mid_x, rect.right(), mid, right),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                let base = (i * 4) as u32;
+                mesh.vertices.push(egui::epaint::Vertex {
+                    pos: egui::pos2(x0, rect.top()),
+                    uv: egui::Pos2::ZERO,
+                    color: c0,
+                });
+                mesh.vertices.push(egui::epaint::Vertex {
+                    pos: egui::pos2(x1, rect.top()),
+                    uv: egui::Pos2::ZERO,
+                    color: c1,
+                });
+                mesh.vertices.push(egui::epaint::Vertex {
+                    pos: egui::pos2(x1, rect.bottom()),
+                    uv: egui::Pos2::ZERO,
+                    color: c1,
+                });
+                mesh.vertices.push(egui::epaint::Vertex {
+                    pos: egui::pos2(x0, rect.bottom()),
+                    uv: egui::Pos2::ZERO,
+                    color: c0,
+                });
+                mesh.indices.extend_from_slice(&[
+                    base,
+                    base + 1,
+                    base + 2,
+                    base,
+                    base + 2,
+                    base + 3,
+                ]);
+            }
+            ui.painter().add(egui::Shape::mesh(mesh));
+        };
+
         let mut changed = false;
         egui::ScrollArea::vertical()
             .id_salt("adjustment_controls_scroll")
             .max_height((ui.available_height() - 86.0).max(0.0))
             .auto_shrink([false, false])
             .show(ui, |ui| {
-                // 即時分佈直方圖
-                HistogramWidget::show(ui, state.histogram_data, state.histogram_mode);
-                ui.add_space(8.0);
-                ui.separator();
-                ui.add_space(8.0);
+                // 即時分佈直方圖卡片
+                card_frame().show(ui, |ui| {
+                    HistogramWidget::show(ui, state.histogram_data, state.histogram_mode);
+                });
+                ui.add_space(6.0);
 
-                // 快速修復、熱門風格與強度
-                changed |= filter_panel::show(
-                    ui,
-                    state.params,
-                    state.style_strength,
-                    state.style_thumbnails,
-                );
-                ui.add_space(8.0);
-                ui.separator();
-                ui.add_space(8.0);
+                // 快速修復、熱門風格與強度卡片
+                card_frame().show(ui, |ui| {
+                    changed |= filter_panel::show(
+                        ui,
+                        state.params,
+                        state.style_strength,
+                        state.style_thumbnails,
+                    );
+                });
+                ui.add_space(6.0);
 
-                // 1. 白平衡區塊
-                let white_balance = egui::CollapsingHeader::new(
-                    RichText::new("白平衡")
-                        .strong()
-                        .color(ThemeColors::TEXT_PRIMARY),
-                )
-                .id_salt("white_balance")
-                .open(Some(*state.white_balance_open))
-                .show(ui, |ui| {
-                    ui.add_space(4.0);
-                    let s_temp = ui
-                        .horizontal(|ui| {
-                            ui.set_min_height(28.0);
-                            ui.spacing_mut().slider_width =
-                                (ui.available_width() - 120.0).max(40.0);
-                            ui.add_sized([44.0, 24.0], egui::Label::new("色溫"));
-                            ui.add(
-                                egui::Slider::new(&mut state.params.temperature, -100..=100)
-                                    .clamping(egui::SliderClamping::Always),
-                            )
-                        })
-                        .inner;
-                    if s_temp.changed() {
-                        changed = true;
-                    }
+                // 1. 白平衡卡片
+                card_frame().show(ui, |ui| {
+                    let white_balance = egui::CollapsingHeader::new(
+                        RichText::new("白平衡")
+                            .strong()
+                            .color(ThemeColors::TEXT_PRIMARY),
+                    )
+                    .id_salt("white_balance")
+                    .open(Some(*state.white_balance_open))
+                    .show(ui, |ui| {
+                        ui.add_space(4.0);
+                        let (lbl, s_temp) = ui
+                            .horizontal(|ui| {
+                                ui.set_min_height(26.0);
+                                ui.spacing_mut().slider_width =
+                                    (ui.available_width() - 116.0).max(40.0);
+                                let lbl = ui
+                                    .add_sized(
+                                        [44.0, 22.0],
+                                        egui::Label::new("色溫").sense(egui::Sense::click()),
+                                    )
+                                    .on_hover_text("雙擊重設色溫為 0");
+                                let slider = ui.add(
+                                    egui::Slider::new(&mut state.params.temperature, -100..=100)
+                                        .clamping(egui::SliderClamping::Always),
+                                );
+                                (lbl, slider)
+                            })
+                            .inner;
+                        if lbl.double_clicked() && state.params.temperature != 0 {
+                            state.params.temperature = 0;
+                            changed = true;
+                        }
+                        if s_temp.changed() {
+                            changed = true;
+                        }
+                        draw_gradient_bar(
+                            ui,
+                            Color32::from_rgb(59, 130, 246),
+                            Color32::from_rgb(120, 120, 130),
+                            Color32::from_rgb(245, 158, 11),
+                        );
+                        ui.add_space(4.0);
 
-                    let s_tint = ui
-                        .horizontal(|ui| {
-                            ui.set_min_height(28.0);
-                            ui.spacing_mut().slider_width =
-                                (ui.available_width() - 120.0).max(40.0);
-                            ui.add_sized([44.0, 24.0], egui::Label::new("色調"));
-                            ui.add(
-                                egui::Slider::new(&mut state.params.tint, -100..=100)
-                                    .clamping(egui::SliderClamping::Always),
-                            )
-                        })
-                        .inner;
-                    if s_tint.changed() {
-                        changed = true;
+                        let (lbl, s_tint) = ui
+                            .horizontal(|ui| {
+                                ui.set_min_height(26.0);
+                                ui.spacing_mut().slider_width =
+                                    (ui.available_width() - 116.0).max(40.0);
+                                let lbl = ui
+                                    .add_sized(
+                                        [44.0, 22.0],
+                                        egui::Label::new("色調").sense(egui::Sense::click()),
+                                    )
+                                    .on_hover_text("雙擊重設色調為 0");
+                                let slider = ui.add(
+                                    egui::Slider::new(&mut state.params.tint, -100..=100)
+                                        .clamping(egui::SliderClamping::Always),
+                                );
+                                (lbl, slider)
+                            })
+                            .inner;
+                        if lbl.double_clicked() && state.params.tint != 0 {
+                            state.params.tint = 0;
+                            changed = true;
+                        }
+                        if s_tint.changed() {
+                            changed = true;
+                        }
+                        draw_gradient_bar(
+                            ui,
+                            Color32::from_rgb(34, 197, 94),
+                            Color32::from_rgb(120, 120, 130),
+                            Color32::from_rgb(236, 72, 153),
+                        );
+                    });
+                    if white_balance.header_response.clicked() {
+                        *state.white_balance_open = !*state.white_balance_open;
                     }
                 });
-                if white_balance.header_response.clicked() {
-                    *state.white_balance_open = !*state.white_balance_open;
-                }
 
                 ui.add_space(6.0);
 
-                // 2. 細部微調區塊
-                let fine_tune = egui::CollapsingHeader::new(
-                    RichText::new("細部調整")
-                        .strong()
-                        .color(ThemeColors::TEXT_PRIMARY),
-                )
-                .id_salt("fine_tune")
-                .open(Some(*state.fine_tune_open))
-                .show(ui, |ui| {
-                    ui.add_space(4.0);
-                    let s_bright = ui
-                        .horizontal(|ui| {
-                            ui.set_min_height(28.0);
-                            ui.spacing_mut().slider_width =
-                                (ui.available_width() - 120.0).max(40.0);
-                            ui.add_sized([44.0, 24.0], egui::Label::new("亮度"));
-                            ui.add(
-                                egui::Slider::new(&mut state.params.brightness, 0.0..=2.0)
-                                    .custom_formatter(|n, _| format!("{:.0}%", n * 100.0)),
-                            )
-                        })
-                        .inner;
-                    if s_bright.changed() {
-                        changed = true;
-                    }
-
-                    let s_contrast = ui
-                        .horizontal(|ui| {
-                            ui.set_min_height(28.0);
-                            ui.spacing_mut().slider_width =
-                                (ui.available_width() - 120.0).max(40.0);
-                            ui.add_sized([44.0, 24.0], egui::Label::new("對比"));
-                            ui.add(
-                                egui::Slider::new(&mut state.params.contrast, 0.0..=2.0)
-                                    .custom_formatter(|n, _| format!("{:.0}%", n * 100.0)),
-                            )
-                        })
-                        .inner;
-                    if s_contrast.changed() {
-                        changed = true;
-                    }
-
-                    let s_sat = ui
-                        .horizontal(|ui| {
-                            ui.set_min_height(28.0);
-                            ui.spacing_mut().slider_width =
-                                (ui.available_width() - 120.0).max(40.0);
-                            ui.add_sized([44.0, 24.0], egui::Label::new("飽和度"));
-                            ui.add(
-                                egui::Slider::new(&mut state.params.saturation, 0.0..=2.0)
-                                    .custom_formatter(|n, _| format!("{:.0}%", n * 100.0)),
-                            )
-                        })
-                        .inner;
-                    if s_sat.changed() {
-                        changed = true;
+                // 2. 細部微調卡片
+                card_frame().show(ui, |ui| {
+                    let fine_tune = egui::CollapsingHeader::new(
+                        RichText::new("細部調整")
+                            .strong()
+                            .color(ThemeColors::TEXT_PRIMARY),
+                    )
+                    .id_salt("fine_tune")
+                    .open(Some(*state.fine_tune_open))
+                    .show(ui, |ui| {
+                        ui.add_space(4.0);
+                        let fine_slider =
+                            |ui: &mut egui::Ui, label: &str, value: &mut f32| -> bool {
+                                let (lbl, slider) = ui
+                                    .horizontal(|ui| {
+                                        ui.set_min_height(26.0);
+                                        ui.spacing_mut().slider_width =
+                                            (ui.available_width() - 116.0).max(40.0);
+                                        let lbl = ui
+                                            .add_sized(
+                                                [44.0, 22.0],
+                                                egui::Label::new(label).sense(egui::Sense::click()),
+                                            )
+                                            .on_hover_text("雙擊重設為 100%");
+                                        let slider = ui.add(
+                                            egui::Slider::new(value, 0.0..=2.0).custom_formatter(
+                                                |n, _| format!("{:.0}%", n * 100.0),
+                                            ),
+                                        );
+                                        (lbl, slider)
+                                    })
+                                    .inner;
+                                if lbl.double_clicked() && (*value - 1.0).abs() > 1e-4 {
+                                    *value = 1.0;
+                                    return true;
+                                }
+                                slider.changed()
+                            };
+                        changed |= fine_slider(ui, "亮度", &mut state.params.brightness);
+                        changed |= fine_slider(ui, "對比", &mut state.params.contrast);
+                        changed |= fine_slider(ui, "飽和度", &mut state.params.saturation);
+                    });
+                    if fine_tune.header_response.clicked() {
+                        *state.fine_tune_open = !*state.fine_tune_open;
                     }
                 });
-                if fine_tune.header_response.clicked() {
-                    *state.fine_tune_open = !*state.fine_tune_open;
-                }
+
                 ui.add_space(6.0);
-                egui::CollapsingHeader::new("色調曲線")
+
+                // 3. 色調曲線卡片
+                card_frame().show(ui, |ui| {
+                    egui::CollapsingHeader::new(
+                        RichText::new("色調曲線")
+                            .strong()
+                            .color(ThemeColors::TEXT_PRIMARY),
+                    )
                     .id_salt("tone_curves")
                     .show(ui, |ui| {
-                        changed |= curve_editor::show(ui, &mut state.params.curves);
+                        changed |=
+                            curve_editor::show(ui, &mut state.params.curves, state.histogram_data);
                     });
+                });
             });
 
         if changed {

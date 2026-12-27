@@ -313,17 +313,31 @@ impl ImageViewerApp {
         ));
     }
     pub(crate) fn queue_toning_preview(&mut self) {
+        self.queue_toning_preview_mode(false);
+    }
+
+    pub(crate) fn queue_toning_preview_mode(&mut self, interactive_drag: bool) {
         if let Some(session) = &mut self.session {
             if self.slider_params.is_identity() {
                 self.debouncer.cancel_pending();
                 self.pending_adjustment = None;
+                self.proxy_preview = None;
+                self.needs_full_res_upgrade = false;
                 session.cancel_adjustments();
             } else {
-                self.pending_adjustment = Some(self.debouncer.submit(
-                    session.committed_image(),
-                    Some(session.identity()),
-                    crate::debounce_queue::PixelOperation::Adjust(self.slider_params),
-                ));
+                let base = session.committed_image();
+                let use_proxy = interactive_drag
+                    && (base.width() as usize).saturating_mul(base.height() as usize)
+                        > crate::debounce_queue::PROXY_MIN_PIXELS;
+                let op = if use_proxy {
+                    self.needs_full_res_upgrade = true;
+                    crate::debounce_queue::PixelOperation::AdjustProxy(self.slider_params)
+                } else {
+                    self.needs_full_res_upgrade = false;
+                    crate::debounce_queue::PixelOperation::Adjust(self.slider_params)
+                };
+                self.pending_adjustment =
+                    Some(self.debouncer.submit(base, Some(session.identity()), op));
             }
         }
     }

@@ -13,9 +13,16 @@ use std::sync::{
     mpsc,
 };
 
+/// 滑桿拖曳期間使用的互動代理預覽長邊上限（像素）。
+pub const PROXY_MAX_SIDE: u32 = 1600;
+/// 啟用互動代理預覽的最小來源總像素數（4MP 以上）。
+pub const PROXY_MIN_PIXELS: usize = 4_000_000;
+
 #[derive(Clone, Copy)]
 pub enum PixelOperation {
     Adjust(AdjustmentParams),
+    /// 互動拖曳期間使用的縮小代理預覽；絕不可直接寫入 `session.preview_image`。
+    AdjustProxy(AdjustmentParams),
     Geometry(EditOperation),
 }
 struct Task {
@@ -38,6 +45,7 @@ pub struct AdjustmentDebouncer {
     busy: Arc<AtomicBool>,
     release_cache: Arc<AtomicBool>,
     stats: Arc<StageStats>,
+    repaint: Arc<std::sync::OnceLock<egui::Context>>,
 }
 /// 工作執行緒實際計算階段 A 的累計次數與目前快取持有量（供測試與資源量測）。
 #[derive(Default)]
@@ -61,13 +69,16 @@ impl AdjustmentDebouncer {
         let output = result.clone();
         let release_cache = Arc::new(AtomicBool::new(false));
         let stats = Arc::new(StageStats::default());
+        let repaint = Arc::new(std::sync::OnceLock::<egui::Context>::new());
         let (v, p, b) = (version.clone(), pending.clone(), busy.clone());
-        let (release, st) = (release_cache.clone(), stats.clone());
+        let (release, st, rp) = (release_cache.clone(), stats.clone(), repaint.clone());
         std::thread::spawn(move || {
             let mut stage: Option<((u64, u64), BaseStageCache)> = None;
+            let mut proxy_stage: Option<((u64, u64), Arc<RgbaImage>, BaseStageCache)> = None;
             while requests.recv().is_ok() {
                 if release.swap(false, Ordering::SeqCst) {
                     stage = None;
+                    proxy_stage = None;
                     st.retained_bytes.store(0, Ordering::SeqCst);
                 }
                 let task = match p.lock() {
@@ -101,11 +112,53 @@ impl AdjustmentDebouncer {
                                 .fetch_add(cache.quick_fix_runs() - quick, Ordering::SeqCst);
                             st.clarity_runs
                                 .fetch_add(cache.clarity_runs() - clarity, Ordering::SeqCst);
-                            st.retained_bytes
-                                .store(cache.retained_bytes() as u64, Ordering::SeqCst);
+                            let proxy_bytes = proxy_stage
+                                .as_ref()
+                                .map_or(0, |(_, img, c)| img.as_raw().len() + c.retained_bytes());
+                            st.retained_bytes.store(
+                                (cache.retained_bytes() + proxy_bytes) as u64,
+                                Ordering::SeqCst,
+                            );
                             out
                         }
                         None => apply_adjustments_rgba(&task.source, &params),
+                    }),
+                    PixelOperation::AdjustProxy(params) => Ok(match task.identity {
+                        Some(identity) => {
+                            if proxy_stage
+                                .as_ref()
+                                .is_none_or(|(key, _, _)| *key != identity)
+                            {
+                                let proxy_base =
+                                    Arc::new(core_image::display_preview::display_preview(
+                                        task.source.as_ref(),
+                                        PROXY_MAX_SIDE,
+                                    ));
+                                proxy_stage =
+                                    Some((identity, proxy_base, BaseStageCache::default()));
+                            }
+                            let (_, proxy_base, cache) = proxy_stage.get_or_insert_with(|| {
+                                let proxy_base =
+                                    Arc::new(core_image::display_preview::display_preview(
+                                        task.source.as_ref(),
+                                        PROXY_MAX_SIDE,
+                                    ));
+                                (identity, proxy_base, BaseStageCache::default())
+                            });
+                            let out = apply_adjustments_rgba_cached(proxy_base, &params, cache);
+                            let full_bytes = stage.as_ref().map_or(0, |(_, c)| c.retained_bytes());
+                            let proxy_bytes = proxy_base.as_raw().len() + cache.retained_bytes();
+                            st.retained_bytes
+                                .store((full_bytes + proxy_bytes) as u64, Ordering::SeqCst);
+                            out
+                        }
+                        None => {
+                            let proxy_base = core_image::display_preview::display_preview(
+                                task.source.as_ref(),
+                                PROXY_MAX_SIDE,
+                            );
+                            apply_adjustments_rgba(&proxy_base, &params)
+                        }
                     }),
                     PixelOperation::Geometry(op) => {
                         op.apply(&task.source).map_err(|e| e.to_string())
@@ -122,6 +175,9 @@ impl AdjustmentDebouncer {
                         operation: task.operation,
                         pixels,
                     });
+                    if let Some(ctx) = rp.get() {
+                        ctx.request_repaint();
+                    }
                 }
             }
         });
@@ -133,7 +189,11 @@ impl AdjustmentDebouncer {
             busy,
             release_cache,
             stats,
+            repaint,
         }
+    }
+    pub fn bind_repaint_ctx(&self, ctx: &egui::Context) {
+        let _ = self.repaint.set(ctx.clone());
     }
     pub fn request(&self, source: Arc<RgbaImage>, params: AdjustmentParams) -> u64 {
         self.submit(source, None, PixelOperation::Adjust(params))
@@ -309,5 +369,28 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(2));
         }
         assert!(worker.poll().is_none());
+    }
+
+    #[test]
+    fn proxy_preview_returns_downscaled_result_without_changing_source() {
+        let worker = AdjustmentDebouncer::new();
+        let source = Arc::new(RgbaImage::from_pixel(
+            2400,
+            1800,
+            image::Rgba([100, 120, 140, 255]),
+        ));
+        let params = AdjustmentParams {
+            brightness: 1.25,
+            ..Default::default()
+        };
+        let id = worker.submit(
+            Arc::clone(&source),
+            Some((9, 1)),
+            PixelOperation::AdjustProxy(params),
+        );
+        let result = wait_for(&worker, id);
+        let proxy = result.pixels.unwrap();
+        assert_eq!(proxy.dimensions(), (PROXY_MAX_SIDE, 1200));
+        assert_eq!(source.get_pixel(0, 0).0, [100, 120, 140, 255]);
     }
 }

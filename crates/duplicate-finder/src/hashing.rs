@@ -105,17 +105,17 @@ pub fn compute_phash_from_image(img: &DynamicImage, hash_size: u32) -> Vec<u8> {
     let n = resize_dim as usize;
     let pixels: Vec<f64> = resized.pixels().map(|p| p.0[0] as f64).collect();
 
-    // 計算 2D DCT
-    let dct = dct_2d(&pixels, n, n);
-
     let hs = hash_size as usize;
+    // 只計算左上 hs × hs 低頻區塊，避免計算不會用到的高頻係數。
+    let low_dct = dct_2d_low_freq(&pixels, n, n, hs);
+
     let mut low_freq: Vec<f64> = Vec::with_capacity(hs * hs - 1);
     for y in 0..hs {
         for x in 0..hs {
             if x == 0 && y == 0 {
                 continue; // 排除 DC 分量
             }
-            low_freq.push(dct[y * n + x]);
+            low_freq.push(low_dct[y * hs + x]);
         }
     }
 
@@ -129,7 +129,7 @@ pub fn compute_phash_from_image(img: &DynamicImage, hash_size: u32) -> Vec<u8> {
     let mut bit_idx = 0;
     for y in 0..hs {
         for x in 0..hs {
-            let val = dct[y * n + x];
+            let val = low_dct[y * hs + x];
             if val > median {
                 let byte_idx = bit_idx / 8;
                 let bit_pos = 7 - (bit_idx % 8);
@@ -164,64 +164,67 @@ pub fn batch_compute_hashes<P: AsRef<Path> + Sync>(
         .collect()
 }
 
-/// 計算 2D 離散餘弦變換 (DCT-II)
-fn dct_2d(input: &[f64], rows: usize, cols: usize) -> Vec<f64> {
-    let cos_table = if rows == 32 && cols == 32 {
-        Some(&COS_TABLE_32[..])
-    } else {
-        None
-    };
-
-    // 1. 行 DCT
-    let mut row_dct = vec![0.0f64; rows * cols];
-    for r in 0..rows {
-        let row_start = r * cols;
-        let row_data = &input[row_start..row_start + cols];
-        let dct_row = dct_1d(row_data, cos_table);
-        row_dct[row_start..row_start + cols].copy_from_slice(&dct_row);
-    }
-
-    // 2. 列 DCT
-    let mut result = vec![0.0f64; rows * cols];
-    for c in 0..cols {
-        let col_data: Vec<f64> = (0..rows).map(|r| row_dct[r * cols + c]).collect();
-        let dct_col = dct_1d(&col_data, cos_table);
-        for r in 0..rows {
-            result[r * cols + c] = dct_col[r];
-        }
-    }
-
-    result
-}
-
-/// 計算 1D 離散餘弦變換 (DCT-II)（支援傳入預先計算之餘弦查詢表）
-fn dct_1d(input: &[f64], cos_table: Option<&[f64]>) -> Vec<f64> {
-    let n = input.len();
-    let mut output = vec![0.0f64; n];
-
-    if let Some(table) = cos_table {
-        for (k, out) in output.iter_mut().enumerate() {
-            let row_offset = k * n;
-            let mut sum = 0.0f64;
-            for (i, &inp) in input.iter().enumerate() {
-                sum += inp * table[row_offset + i];
+/// 僅計算左上 `keep × keep` 低頻區塊的 2D 離散餘弦變換 (DCT-II)。
+/// 標準 32×32 輸入走堆疊陣列零堆積配置路徑。
+fn dct_2d_low_freq(input: &[f64], rows: usize, cols: usize, keep: usize) -> Vec<f64> {
+    let keep = keep.min(rows).min(cols);
+    if rows == 32 && cols == 32 {
+        let table = &COS_TABLE_32[..];
+        let mut row_low = [[0.0f64; 32]; 32];
+        for r in 0..32 {
+            let row = &input[r * 32..r * 32 + 32];
+            for (k, slot) in row_low[r].iter_mut().enumerate().take(keep) {
+                let row_offset = k * 32;
+                let mut sum = 0.0f64;
+                for i in 0..32 {
+                    sum += row[i] * table[row_offset + i];
+                }
+                *slot = sum;
             }
-            *out = sum;
         }
-    } else {
-        let n_f64 = n as f64;
-        for (k, out) in output.iter_mut().enumerate() {
+        let mut out = vec![0.0f64; keep * keep];
+        for c in 0..keep {
+            for kr in 0..keep {
+                let col_offset = kr * 32;
+                let mut sum = 0.0f64;
+                for (r, row_vals) in row_low.iter().enumerate() {
+                    sum += row_vals[c] * table[col_offset + r];
+                }
+                out[kr * keep + c] = sum;
+            }
+        }
+        return out;
+    }
+
+    let mut row_dct = vec![0.0f64; rows * keep];
+    let n_cols = cols as f64;
+    for r in 0..rows {
+        let row = &input[r * cols..r * cols + cols];
+        for k in 0..keep {
             let mut sum = 0.0f64;
-            for (i, &inp) in input.iter().enumerate() {
+            for (i, &inp) in row.iter().enumerate() {
                 sum += inp
-                    * ((std::f64::consts::PI * (2.0 * i as f64 + 1.0) * k as f64) / (2.0 * n_f64))
+                    * ((std::f64::consts::PI * (2.0 * i as f64 + 1.0) * k as f64) / (2.0 * n_cols))
                         .cos();
             }
-            *out = sum;
+            row_dct[r * keep + k] = sum;
         }
     }
-
-    output
+    let mut out = vec![0.0f64; keep * keep];
+    let n_rows = rows as f64;
+    for c in 0..keep {
+        for kr in 0..keep {
+            let mut sum = 0.0f64;
+            for r in 0..rows {
+                sum += row_dct[r * keep + c]
+                    * ((std::f64::consts::PI * (2.0 * r as f64 + 1.0) * kr as f64)
+                        / (2.0 * n_rows))
+                        .cos();
+            }
+            out[kr * keep + c] = sum;
+        }
+    }
+    out
 }
 
 /// 計算浮點數陣列之中位數
@@ -237,5 +240,36 @@ fn compute_median(values: &[f64]) -> f64 {
         sorted[len / 2]
     } else {
         (sorted[len / 2 - 1] + sorted[len / 2]) / 2.0
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dct_2d_low_freq_matches_full_reference_for_32x32() {
+        let input: Vec<f64> = (0..32 * 32).map(|i| ((i * 37) % 256) as f64).collect();
+        let table = &COS_TABLE_32[..];
+        let mut row_full = vec![0.0f64; 32 * 32];
+        for r in 0..32 {
+            for k in 0..32 {
+                let mut sum = 0.0f64;
+                for i in 0..32 {
+                    sum += input[r * 32 + i] * table[k * 32 + i];
+                }
+                row_full[r * 32 + k] = sum;
+            }
+        }
+        let low = dct_2d_low_freq(&input, 32, 32, 8);
+        for c in 0..8 {
+            for kr in 0..8 {
+                let mut expected = 0.0f64;
+                for r in 0..32 {
+                    expected += row_full[r * 32 + c] * table[kr * 32 + r];
+                }
+                assert!((low[kr * 8 + c] - expected).abs() < 1e-9);
+            }
+        }
     }
 }

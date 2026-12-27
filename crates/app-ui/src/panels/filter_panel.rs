@@ -33,6 +33,7 @@ pub fn show(
                 });
                 let mut button = egui::Button::new(text)
                     .selected(on)
+                    .corner_radius(egui::CornerRadius::same(6))
                     .min_size(vec2(width, 30.0));
                 if on {
                     button = button.fill(ThemeColors::ACCENT);
@@ -135,17 +136,15 @@ fn style_card(
     if ui.is_rect_visible(rect) {
         let painter = ui.painter();
         let image_rect = egui::Rect::from_min_size(rect.min, vec2(width, image_height));
+        let radius = egui::CornerRadius::same(6);
         match texture {
             Some(texture) => {
-                painter.image(
-                    texture.id(),
-                    image_rect,
-                    egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
-                    Color32::WHITE,
-                );
+                egui::Image::new(texture)
+                    .corner_radius(radius)
+                    .paint_at(ui, image_rect);
             }
             None => {
-                painter.rect_filled(image_rect, 4.0, ThemeColors::BG_CANVAS);
+                painter.rect_filled(image_rect, radius, ThemeColors::BG_CANVAS);
             }
         }
         painter.text(
@@ -167,9 +166,9 @@ fn style_card(
         } else if response.hovered() || response.has_focus() {
             Stroke::new(1.0_f32, ThemeColors::TEXT_MUTED)
         } else {
-            Stroke::new(1.0_f32, ThemeColors::BORDER)
+            Stroke::new(1.0_f32, ThemeColors::STROKE_SUBTLE)
         };
-        painter.rect_stroke(image_rect, 4.0, stroke, egui::StrokeKind::Middle);
+        painter.rect_stroke(image_rect, radius, stroke, egui::StrokeKind::Middle);
     }
     response
 }

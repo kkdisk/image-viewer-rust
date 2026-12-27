@@ -31,6 +31,7 @@ pub(crate) struct DisplayTexture {
     pending: Arc<Mutex<Option<Request>>>,
     wake: mpsc::SyncSender<()>,
     results: mpsc::Receiver<ResultImage>,
+    repaint: Arc<std::sync::OnceLock<egui::Context>>,
     requested: Option<Request>,
     ready: bool,
     sampling: SamplingMode,
@@ -47,6 +48,8 @@ impl Default for DisplayTexture {
     fn default() -> Self {
         let pending = Arc::new(Mutex::new(None::<Request>));
         let slot = Arc::clone(&pending);
+        let repaint = Arc::new(std::sync::OnceLock::<egui::Context>::new());
+        let repaint_worker = Arc::clone(&repaint);
         let (wake, tasks) = mpsc::sync_channel(1);
         let (sender, results) = mpsc::sync_channel(1);
         std::thread::spawn(move || {
@@ -85,6 +88,9 @@ impl Default for DisplayTexture {
                     if sender.send(ResultImage { source, key, color }).is_err() {
                         break;
                     }
+                    if let Some(ctx) = repaint_worker.get() {
+                        ctx.request_repaint();
+                    }
                 }
             }
         });
@@ -92,6 +98,7 @@ impl Default for DisplayTexture {
             pending,
             wake,
             results,
+            repaint,
             requested: None,
             ready: false,
             sampling: SamplingMode::default(),
@@ -105,6 +112,9 @@ impl Default for DisplayTexture {
 }
 
 impl DisplayTexture {
+    pub fn bind_repaint_ctx(&self, ctx: &egui::Context) {
+        let _ = self.repaint.set(ctx.clone());
+    }
     pub fn set_sampling(&mut self, sampling: SamplingMode) {
         self.sampling = sampling;
     }
@@ -247,7 +257,8 @@ impl DisplayTexture {
             }
         }
         if !self.ready {
-            ctx.request_repaint_after(std::time::Duration::from_millis(16));
+            // 背景執行緒完成時會主動喚醒；此處僅作保險備援避免 16ms 忙等輪詢。
+            ctx.request_repaint_after(std::time::Duration::from_millis(100));
         }
     }
 

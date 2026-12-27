@@ -81,38 +81,43 @@ impl ImagePlaylist {
             None => PathBuf::from("."),
         };
 
-        // 掃描目錄
+        // 掃描目錄並在走訪時直接取用 DirEntry metadata（Windows 上免額外逐檔 stat）
         let mut image_files = Vec::new();
+        let mut attributes = HashMap::new();
         if let Ok(entries) = fs::read_dir(&parent) {
             for entry in entries.flatten() {
                 let path = entry.path();
-                if path.is_file() && is_supported_image(&path) {
+                if !is_supported_image(&path) {
+                    continue;
+                }
+                let Ok(metadata) = entry.metadata() else {
+                    continue;
+                };
+                if metadata.is_file() {
+                    attributes.insert(path.clone(), (metadata.len(), metadata.modified().ok()));
                     image_files.push(path);
                 }
             }
         }
 
-        // 依檔案名稱排序 (大小寫不敏感)
-        image_files.sort_by(|a, b| {
-            let name_a = a.file_name().map(|n| n.to_string_lossy().to_lowercase());
-            let name_b = b.file_name().map(|n| n.to_string_lossy().to_lowercase());
-            name_a.cmp(&name_b)
-        });
-
-        // 定位當前檔案之索引
-        let normalized_current = current_file
-            .canonicalize()
-            .unwrap_or_else(|_| current_file.to_path_buf());
-        let current_idx = image_files.iter().position(|p| {
-            p.canonicalize().unwrap_or_else(|_| p.clone()) == normalized_current
-                || p == current_file
-        });
-
         self.files = image_files;
         self.reset_catalog();
-        self.current_index = current_idx;
+        self.attributes = attributes;
         self.current_dir = Some(parent);
-        self.refresh_metadata();
+        self.sort_and_rebuild(self.sort, Some(current_file));
+
+        // 先比對路徑；僅在未命中時才 fallback 使用 canonicalize 處理別名／大小寫差異
+        if self.current_index.is_none() {
+            let current_name = current_file.file_name();
+            let normalized_current = current_file
+                .canonicalize()
+                .unwrap_or_else(|_| current_file.to_path_buf());
+            self.current_index = self.files.iter().position(|p| {
+                p == current_file
+                    || (p.file_name() == current_name
+                        && p.canonicalize().unwrap_or_else(|_| p.clone()) == normalized_current)
+            });
+        }
     }
 
     /// 設定自訂圖片清單（如從壓縮包解壓出的圖片集）
@@ -142,15 +147,26 @@ impl ImagePlaylist {
     }
 
     pub fn scan_directory(&mut self, dir: &Path) -> std::io::Result<()> {
-        self.files = fs::read_dir(dir)?
-            .filter_map(Result::ok)
-            .map(|entry| entry.path())
-            .filter(|path| path.is_file() && is_supported_image(path))
-            .collect();
+        let mut image_files = Vec::new();
+        let mut attributes = HashMap::new();
+        for entry in fs::read_dir(dir)?.flatten() {
+            let path = entry.path();
+            if !is_supported_image(&path) {
+                continue;
+            }
+            if let Ok(metadata) = entry.metadata()
+                && metadata.is_file()
+            {
+                attributes.insert(path.clone(), (metadata.len(), metadata.modified().ok()));
+                image_files.push(path);
+            }
+        }
+        self.files = image_files;
         self.reset_catalog();
+        self.attributes = attributes;
         self.current_index = None;
         self.current_dir = Some(dir.to_path_buf());
-        self.refresh_metadata();
+        self.sort_and_rebuild(self.sort, None);
         self.current_index = if self.files.is_empty() { None } else { Some(0) };
         Ok(())
     }

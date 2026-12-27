@@ -106,6 +106,7 @@ pub struct ThumbnailManager {
     receiver: mpsc::Receiver<Completion>,
     sender: mpsc::SyncSender<Request>,
     generation: Arc<AtomicU64>,
+    repaint: Arc<std::sync::OnceLock<egui::Context>>,
     scope: Option<PathBuf>,
     budget: usize,
     edge: u32,
@@ -175,11 +176,16 @@ impl ThumbnailManager {
         let (sender, tasks) = mpsc::sync_channel::<Request>(32);
         let (results, receiver) = mpsc::sync_channel(32);
         let generation = Arc::new(AtomicU64::new(1));
+        let repaint = Arc::new(std::sync::OnceLock::<egui::Context>::new());
         let tasks = Arc::new(Mutex::new(tasks));
-        for _ in 0..2 {
+        let worker_count = std::thread::available_parallelism()
+            .map(|n| (n.get() / 2).clamp(2, 6))
+            .unwrap_or(2);
+        for _ in 0..worker_count {
             let tasks = Arc::clone(&tasks);
             let results = results.clone();
             let current = Arc::clone(&generation);
+            let rp = Arc::clone(&repaint);
             std::thread::spawn(move || {
                 loop {
                     let request = match tasks.lock() {
@@ -202,16 +208,20 @@ impl ThumbnailManager {
                         }
                         Ok(Some((before, image)))
                     });
-                    if request.generation == current.load(Ordering::SeqCst)
-                        && results
+                    if request.generation == current.load(Ordering::SeqCst) {
+                        if results
                             .send(Completion {
                                 generation: request.generation,
                                 path: request.path,
                                 result,
                             })
                             .is_err()
-                    {
-                        break;
+                        {
+                            break;
+                        }
+                        if let Some(ctx) = rp.get() {
+                            ctx.request_repaint();
+                        }
                     }
                 }
             });
@@ -223,12 +233,16 @@ impl ThumbnailManager {
             receiver,
             sender,
             generation,
+            repaint,
             scope: None,
             budget,
             edge: THUMBNAIL_SIZE,
             bytes: 0,
             tick: 0,
         }
+    }
+    pub fn bind_repaint_ctx(&self, ctx: &egui::Context) {
+        let _ = self.repaint.set(ctx.clone());
     }
     pub fn set_scope(&mut self, scope: Option<PathBuf>) {
         if self.scope != scope {
@@ -294,7 +308,7 @@ impl ThumbnailManager {
             }
         }
         if !self.pending.is_empty() {
-            ctx.request_repaint_after(Duration::from_millis(16));
+            ctx.request_repaint_after(Duration::from_millis(100));
         }
     }
     pub fn get_cached(&self, path: &Path) -> Option<&TextureHandle> {

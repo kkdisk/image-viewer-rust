@@ -18,7 +18,8 @@ pub(crate) struct LoadedImage {
     pub opened_path: PathBuf,
     pub path: PathBuf,
     pub pixels: RgbaImage,
-    pub playlist: ImagePlaylist,
+    /// `None` 代表沿用介面既有同目錄清單（零深拷貝切圖）。
+    pub playlist: Option<ImagePlaylist>,
     pub archive: Option<ManagedArchiveSession>,
     pub reference: bool,
     pub animated: bool,
@@ -30,9 +31,131 @@ struct ReadTask {
     sort: crate::playlist::SortOptions,
     id: u64,
     path: PathBuf,
-    playlist: ImagePlaylist,
+    /// 僅在需要建立或變更目錄範圍時傳入完整清單；同目錄切圖傳 `None`。
+    playlist: Option<ImagePlaylist>,
+    /// 背景閒置時可預先解碼的相鄰下一張圖片路徑。
+    prefetch_next: Option<PathBuf>,
     archive: Option<ManagedArchiveSession>,
     reference: bool,
+}
+
+/// 有界背景預解碼快取上限：最多 2 張且總像素緩衝 ≤ 128 MiB。
+const PREFETCH_MAX_ITEMS: usize = 2;
+const PREFETCH_MAX_BYTES: usize = 128 * 1024 * 1024;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct FileStamp {
+    len: u64,
+    modified: Option<std::time::SystemTime>,
+}
+
+fn file_stamp(path: &std::path::Path) -> Option<FileStamp> {
+    let meta = std::fs::metadata(path).ok()?;
+    Some(FileStamp {
+        len: meta.len(),
+        modified: meta.modified().ok(),
+    })
+}
+
+struct CachedDecode {
+    path: PathBuf,
+    stamp: FileStamp,
+    pixels: RgbaImage,
+    animated: bool,
+    metadata: core_image::exif::PhotoMetadata,
+    bytes: usize,
+}
+
+struct DecodeCache {
+    entries: std::collections::VecDeque<CachedDecode>,
+    total_bytes: usize,
+}
+
+impl DecodeCache {
+    fn new() -> Self {
+        Self {
+            entries: std::collections::VecDeque::new(),
+            total_bytes: 0,
+        }
+    }
+
+    fn take(&mut self, path: &std::path::Path, stamp: FileStamp) -> Option<CachedDecode> {
+        let pos = self
+            .entries
+            .iter()
+            .position(|entry| entry.path == path && entry.stamp == stamp)?;
+        let entry = self.entries.remove(pos)?;
+        self.total_bytes = self.total_bytes.saturating_sub(entry.bytes);
+        Some(entry)
+    }
+
+    fn contains(&self, path: &std::path::Path, stamp: FileStamp) -> bool {
+        self.entries
+            .iter()
+            .any(|entry| entry.path == path && entry.stamp == stamp)
+    }
+
+    fn insert(&mut self, entry: CachedDecode) {
+        if entry.bytes > PREFETCH_MAX_BYTES {
+            return;
+        }
+        if let Some(pos) = self.entries.iter().position(|e| e.path == entry.path)
+            && let Some(old) = self.entries.remove(pos)
+        {
+            self.total_bytes = self.total_bytes.saturating_sub(old.bytes);
+        }
+        while self.entries.len() >= PREFETCH_MAX_ITEMS
+            || self.total_bytes + entry.bytes > PREFETCH_MAX_BYTES
+        {
+            match self.entries.pop_front() {
+                Some(old) => self.total_bytes = self.total_bytes.saturating_sub(old.bytes),
+                None => break,
+            }
+        }
+        self.total_bytes += entry.bytes;
+        self.entries.push_back(entry);
+    }
+
+    #[cfg(test)]
+    fn len(&self) -> usize {
+        self.entries.len()
+    }
+}
+
+fn load_or_take_cached(
+    cache: &mut DecodeCache,
+    path: &std::path::Path,
+) -> Result<(RgbaImage, bool, core_image::exif::PhotoMetadata), core_image::ImageError> {
+    if let Some(stamp) = file_stamp(path)
+        && let Some(hit) = cache.take(path, stamp)
+    {
+        return Ok((hit.pixels, hit.animated, hit.metadata));
+    }
+    let bundle = core_image::io::load_image_bundle(path, core_image::MAX_SAFE_PIXELS)?;
+    Ok((bundle.image.to_rgba8(), bundle.animated, bundle.metadata))
+}
+
+fn try_prefetch_into_cache(cache: &mut DecodeCache, path: &std::path::Path) {
+    let Some(stamp) = file_stamp(path) else {
+        return;
+    };
+    if cache.contains(path, stamp) {
+        return;
+    }
+    if let Ok(bundle) = core_image::io::load_image_bundle(path, core_image::MAX_SAFE_PIXELS) {
+        let pixels = bundle.image.to_rgba8();
+        let bytes = pixels.as_raw().len();
+        if file_stamp(path) == Some(stamp) {
+            cache.insert(CachedDecode {
+                path: path.to_path_buf(),
+                stamp,
+                pixels,
+                animated: bundle.animated,
+                metadata: bundle.metadata,
+                bytes,
+            });
+        }
+    }
 }
 
 enum Task {
@@ -78,6 +201,7 @@ pub(crate) struct DocumentIo {
     counter: u64,
     main_version: Arc<AtomicU64>,
     reference_version: Arc<AtomicU64>,
+    repaint: Arc<std::sync::OnceLock<egui::Context>>,
     pending_main: Option<PendingRead>,
     pending_reference: Option<u64>,
     pending_save: Option<u64>,
@@ -89,10 +213,22 @@ impl Default for DocumentIo {
         let (results, receiver) = mpsc::channel();
         let main_version = Arc::new(AtomicU64::new(0));
         let reference_version = Arc::new(AtomicU64::new(0));
+        let repaint = Arc::new(std::sync::OnceLock::<egui::Context>::new());
         let main = Arc::clone(&main_version);
         let reference = Arc::clone(&reference_version);
+        let rp = Arc::clone(&repaint);
         std::thread::spawn(move || {
-            while let Ok(task) = tasks.recv() {
+            let mut decode_cache = DecodeCache::new();
+            let mut queued_task: Option<Task> = None;
+            loop {
+                let task = match queued_task.take() {
+                    Some(task) => task,
+                    None => match tasks.recv() {
+                        Ok(task) => task,
+                        Err(_) => break,
+                    },
+                };
+                let mut prefetch_candidate: Option<PathBuf> = None;
                 let completion = match task {
                     Task::Read(task) => {
                         let mut task = *task;
@@ -117,52 +253,64 @@ impl Default for DocumentIo {
                             {
                                 break;
                             }
+                            if let Some(ctx) = rp.get() {
+                                ctx.request_repaint();
+                            }
                             continue;
                         }
                         let opened_path = task.archive.as_ref().map_or_else(
                             || task.path.clone(),
                             |archive| archive.archive_path.clone(),
                         );
-                        let preparation: Result<(), core_image::ImageError> =
-                            (|| {
-                                task.playlist.set_sort(task.sort);
+                        let preparation: Result<(), core_image::ImageError> = (|| {
+                            if let Some(playlist) = &mut task.playlist {
+                                playlist.set_sort(task.sort);
                                 if task.path.is_dir() {
-                                    task.playlist.scan_directory(&task.path)?;
+                                    playlist.scan_directory(&task.path)?;
                                     task.path =
-                                        task.playlist.current_file().cloned().ok_or_else(|| {
+                                        playlist.current_file().cloned().ok_or_else(|| {
                                             std::io::Error::other("資料夾內沒有支援的圖片")
                                         })?;
                                 } else if task.archive.is_some() {
-                                    task.playlist.refresh_metadata();
-                                    task.path = task.playlist.files().first().cloned().ok_or_else(
-                                        || std::io::Error::other("壓縮檔內沒有支援的圖片"),
-                                    )?;
+                                    playlist.refresh_metadata();
+                                    task.path =
+                                        playlist.files().first().cloned().ok_or_else(|| {
+                                            std::io::Error::other("壓縮檔內沒有支援的圖片")
+                                        })?;
                                 }
-                                Ok(())
-                            })();
+                            }
+                            Ok(())
+                        })(
+                        );
                         let result = preparation
-                            .and_then(|()| core_image::io::inspect_animation(&task.path))
-                            .and_then(|animated| {
-                                core_image::load_image(&task.path).map(|image| (image, animated))
-                            })
-                            .map(|(image, animated)| {
+                            .and_then(|()| load_or_take_cached(&mut decode_cache, &task.path))
+                            .map(|(pixels, animated, metadata)| {
                                 // 解碼無法中途停止；過期後不再掃描目錄或交付大型影像。
                                 if version.load(Ordering::SeqCst) != task.id {
                                     return None;
                                 }
                                 if !task.reference
-                                    && !task.playlist.try_select_existing(&task.path)
-                                    && !task.playlist.contains_source(&task.path)
+                                    && let Some(playlist) = &mut task.playlist
+                                    && !playlist.try_select_existing(&task.path)
+                                    && !playlist.contains_source(&task.path)
                                 {
-                                    task.playlist.scan_from_file(&task.path);
+                                    playlist.scan_from_file(&task.path);
                                 }
-                                let info = crate::convenience::FileInfo::read(&task.path);
+                                let info =
+                                    crate::convenience::FileInfo::from_loaded(&task.path, metadata);
+                                if !task.reference {
+                                    prefetch_candidate = task.prefetch_next.take().or_else(|| {
+                                        let pl = task.playlist.as_ref()?;
+                                        let idx = pl.current_index()?;
+                                        pl.files().get(idx + 1).cloned()
+                                    });
+                                }
                                 Some(LoadedImage {
                                     preserve_date_filter: task.preserve_date_filter,
                                     info,
                                     opened_path: opened_path.canonicalize().unwrap_or(opened_path),
                                     path: task.path,
-                                    pixels: image.to_rgba8(),
+                                    pixels,
                                     playlist: task.playlist,
                                     archive: task.archive,
                                     reference: task.reference,
@@ -208,6 +356,19 @@ impl Default for DocumentIo {
                 if results.send(completion).is_err() {
                     break;
                 }
+                if let Some(ctx) = rp.get() {
+                    ctx.request_repaint();
+                }
+                // 僅在佇列無新請求時於背景預解碼相鄰下一張圖片，不阻塞使用者連按切圖。
+                if let Some(next_path) = prefetch_candidate {
+                    match tasks.try_recv() {
+                        Ok(next_task) => queued_task = Some(next_task),
+                        Err(mpsc::TryRecvError::Empty) => {
+                            try_prefetch_into_cache(&mut decode_cache, &next_path);
+                        }
+                        Err(mpsc::TryRecvError::Disconnected) => break,
+                    }
+                }
             }
         });
         Self {
@@ -216,6 +377,7 @@ impl Default for DocumentIo {
             counter: 0,
             main_version,
             reference_version,
+            repaint,
             pending_main: None,
             pending_reference: None,
             pending_save: None,
@@ -224,6 +386,9 @@ impl Default for DocumentIo {
 }
 
 impl DocumentIo {
+    pub fn bind_repaint_ctx(&self, ctx: &egui::Context) {
+        let _ = self.repaint.set(ctx.clone());
+    }
     pub fn intended_index(&self, playlist: &ImagePlaylist) -> Option<usize> {
         self.pending_main
             .as_ref()
@@ -281,10 +446,27 @@ impl ImageViewerApp {
             return Err("儲存進行中，請稍候再開啟圖片".into());
         }
         let id = self.document_io.next_id();
-        let mut playlist = self.playlist.clone();
-        if let Some(archive) = &archive {
-            playlist.set_custom_list(archive.image_paths.clone());
-        }
+        // 同目錄切圖不深拷貝整份清單，亦不在 UI 執行緒複製萬筆路徑；改由背景只解碼圖片並計算預讀目標。
+        let (playlist, prefetch_next) = if reference {
+            (None, None)
+        } else if let Some(archive) = &archive {
+            let mut pl = ImagePlaylist::new();
+            pl.set_sort(self.preferences.current.sort);
+            pl.set_custom_list(archive.image_paths.clone());
+            (Some(pl), None)
+        } else if !path.is_dir() && self.playlist.contains_source(&path) {
+            let prefetch = self
+                .playlist
+                .files()
+                .iter()
+                .position(|p| p == &path)
+                .and_then(|idx| self.playlist.files().get(idx + 1).cloned());
+            (None, prefetch)
+        } else {
+            let mut pl = ImagePlaylist::new();
+            pl.set_sort(self.preferences.current.sort);
+            (Some(pl), None)
+        };
         if reference {
             self.document_io
                 .reference_version
@@ -308,6 +490,7 @@ impl ImageViewerApp {
                 id,
                 path,
                 playlist,
+                prefetch_next,
                 archive,
                 reference,
             })))
@@ -527,5 +710,31 @@ impl ImageViewerApp {
             }
             std::thread::sleep(Duration::from_millis(5));
         }
+    }
+}
+
+#[cfg(test)]
+mod cache_tests {
+    use super::*;
+
+    #[test]
+    fn decode_cache_hits_and_evicts_by_item_limit() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut paths = Vec::new();
+        for i in 0..3 {
+            let p = dir.path().join(format!("img_{i}.png"));
+            RgbaImage::from_pixel(8, 8, image::Rgba([i as u8 * 40, 20, 30, 255]))
+                .save(&p)
+                .unwrap();
+            paths.push(p);
+        }
+        let mut cache = DecodeCache::new();
+        for p in &paths {
+            try_prefetch_into_cache(&mut cache, p);
+        }
+        assert_eq!(cache.len(), PREFETCH_MAX_ITEMS);
+        let hit_stamp = file_stamp(&paths[2]).unwrap();
+        assert!(cache.take(&paths[2], hit_stamp).is_some());
+        assert_eq!(cache.len(), 1);
     }
 }

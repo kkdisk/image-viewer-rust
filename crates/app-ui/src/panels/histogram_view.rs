@@ -172,11 +172,11 @@ impl HistogramWidget {
                             }
                             painter.add(egui::Shape::mesh(mesh));
 
-                            // 頂部折線輪廓
-                            for w in points.windows(2) {
-                                painter
-                                    .line_segment([w[0], w[1]], Stroke::new(1.2_f32, stroke_color));
-                            }
+                            // 頂部折線輪廓（單一 Polyline Shape 減少繪製批次）
+                            painter.add(egui::Shape::line(
+                                points,
+                                Stroke::new(1.2_f32, stroke_color),
+                            ));
                         };
 
                     match *mode {

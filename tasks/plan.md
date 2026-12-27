@@ -1,3 +1,36 @@
+## 效能優化與 UI 現代化（第 1–3 批，2026-12-27，使用者授權）
+
+### 範圍與批次
+- **第 1 批（快速高收益效能 + 原生深色標題列與依賴瘦身）**：
+  - 移除未使用的 `tokio`（`features = ["full"]`），於 Windows 依賴補入已鎖定 `raw-window-handle = "0.6.2"`。
+  - 畫布透明棋盤格改為 GPU `2×2` `Repeat` 紋理單一 Quad，並以 `Arc::ptr_eq` 快取不透明狀態跳過不透明影像繪製。
+  - 底部 `FilmstripPanel` 改用 `ScrollArea::horizontal().show_viewport()` 橫向虛擬化。
+  - 視窗標題變更才發送 `ViewportCommand::Title`；七個背景工作器加入 `OnceLock<egui::Context>` 事件驅動喚醒；直方圖折線合批為單一 `Shape::line`。
+  - `theme.rs` 加入 Windows 原生深色標題列 `DwmSetWindowAttribute`、三層深色表面 token 與柔和浮動陰影；修正 `AboutDialog` 描述為 `OpenGL (Glow)`。
+- **第 2 批（核心解碼、調色、縮放與查重加速）**：
+  - `core_image::io::load_image_bundle` 單次開檔一次讀取尺寸、EXIF 與動畫偵測；`FileInfo::from_loaded` 重用已讀 EXIF；`playlist.rs` 以 `DirEntry::metadata()` 消除冗餘 stat／排序／canonicalize。
+  - `document_io.rs` 同目錄切圖傳 `playlist: None` 零深拷貝，並加入有界背景預解碼快取（≤2 張、≤128 MiB）。
+  - `CurveSet::combined_lut` 併入 `ColorPipeline` 單 pass（對比平均亮度仍在套用曲線前計算）；`box_blur_line` 改為單次掃描 `[u32; 4]` 累加器。
+  - `debounce_queue.rs` 新增 `AdjustProxy`（>4MP 且拖曳滑桿時使用長邊 ≤1600px 代理預覽，不污染 `session.preview_image`，放開自動升級全解析度）。
+  - `geometry.rs` 補齊不透明雙三次縮放快速路徑並以 Rayon 平行預乘／反預乘；`display_preview.rs` 平行預乘／反預乘；`thumbnail_loader.rs` 自適應執行緒數 `(available_parallelism / 2).clamp(2, 6)`（維持 2 秒重驗契約）。
+  - `duplicate-finder/src/hashing.rs` 新增堆疊陣列 `dct_2d_low_freq` 僅算低頻區塊；`duplicate_dialog.rs` ExactMd5 先依檔案大小分組略過唯一大小檔案。
+- **第 3 批（純 Rust 向量圖示、版面精簡與修圖元件精修）**：
+  - 新增 `crates/app-ui/src/icons.rs` 統一線寬向量圖示、`menu_item` 與 Ghost `icon_toggle_button`。
+  - `MenuBar` 全面替換雜亂單色 Emoji 與冗餘英文括號，快捷鍵右對齊，右側加入 Ghost 快捷切換按鈕群。
+  - `show_photo_toolbar` 收斂至 36pt；`show_photo_grid` 與 `FilmstripPanel` 改圓角縮圖、骨架方塊與底部藍色指示條。
+  - `StatusBar` 收斂至 56pt（狀態圓點＋膠囊縮放組＋頂部細線）；畫布右下角新增非侵入式浮動 Toast。
+  - `filter_panel.rs` 熱門風格卡改圓角圖片裁切；`AdjustmentPanel` 與資訊分頁卡片化，加入色溫／色調漸層指示條與雙擊標籤重設；`curve_editor.rs` 疊加背景亮度直方圖、對角參考線與雙層控制點。
+  - `canvas/mod.rs` 雙圖比對 HUD 改為自適應 `egui::Area` 膠囊，空狀態升級為品牌化虛線拖放引導卡。
+- 同步更新 `docs/SPEC_FLUENT_UI_MODERNIZATION.md` 對齊 `egui/eframe 0.37 + Glow`。升版 `0.12.0`（使用者授權執行 Git commit／tag／push）。
+
+### 驗證結果
+- 全工作區測試：**271 項通過、0 失敗、10 項預設忽略**（含 8 項新增測試）。
+- `cargo clippy --all-targets -- -D warnings`：零警告通過。
+- `cargo fmt --check`：通過。
+- `cargo build --release -p app-ui`：成功，執行檔 `10,535,424` 位元組（10.05 MiB）。
+- `git diff --check`：通過（無尾端空白異常）。
+- 原生桌面視覺與互動手感（標題列深色、滑桿拖曳代理預覽、向量圖示、空狀態與雙圖 HUD）待使用者人工驗收。
+
 ## 相依套件升級規劃（2026-12-01，使用者授權規劃並執行）
 
 ### 背景與盤點

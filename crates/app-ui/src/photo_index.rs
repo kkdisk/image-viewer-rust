@@ -168,6 +168,7 @@ pub(crate) struct PhotoIndex {
     wake: mpsc::SyncSender<()>,
     output: Arc<Mutex<Option<Completion>>>,
     progress: Arc<AtomicUsize>,
+    repaint: Arc<std::sync::OnceLock<egui::Context>>,
 }
 impl Default for PhotoIndex {
     fn default() -> Self {
@@ -175,12 +176,14 @@ impl Default for PhotoIndex {
         let pending = Arc::new(Mutex::new(None::<Job>));
         let output = Arc::new(Mutex::new(None));
         let progress = Arc::new(AtomicUsize::new(0));
+        let repaint = Arc::new(std::sync::OnceLock::<egui::Context>::new());
         let (wake, receiver) = mpsc::sync_channel(1);
-        let (v, p, o, count) = (
+        let (v, p, o, count, rp) = (
             version.clone(),
             pending.clone(),
             output.clone(),
             progress.clone(),
+            repaint.clone(),
         );
         std::thread::spawn(move || {
             let mut scope = None;
@@ -235,6 +238,9 @@ impl Default for PhotoIndex {
                         dates,
                         days,
                     });
+                    if let Some(ctx) = rp.get() {
+                        ctx.request_repaint();
+                    }
                 }
             }
         });
@@ -244,10 +250,14 @@ impl Default for PhotoIndex {
             wake,
             output,
             progress,
+            repaint,
         }
     }
 }
 impl PhotoIndex {
+    pub fn bind_repaint_ctx(&self, ctx: &egui::Context) {
+        let _ = self.repaint.set(ctx.clone());
+    }
     pub fn request(&self, revision: u64, scope: Option<PathBuf>, paths: Vec<PathBuf>) -> u64 {
         let id = self.version.fetch_add(1, Ordering::SeqCst) + 1;
         self.progress.store(0, Ordering::SeqCst);

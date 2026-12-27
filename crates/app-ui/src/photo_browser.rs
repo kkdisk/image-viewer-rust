@@ -10,7 +10,7 @@ use egui::{Align2, FontId, Rect, pos2, vec2};
 #[derive(Default)]
 pub(crate) struct PhotoBrowser {
     pub grid_open: bool,
-    index: PhotoIndex,
+    pub(crate) index: PhotoIndex,
     revision: Option<u64>,
     request: Option<u64>,
     completed: bool,
@@ -136,11 +136,18 @@ impl ImageViewerApp {
     }
 
     pub(crate) fn show_photo_toolbar(&mut self, ui: &mut egui::Ui) {
-        // 日期控制以彈出面板呈現；開關及背景進度都不增減畫布高度。
+        // 日期控制以彈出面板呈現；固定高度 36 邏輯點，開關及背景進度都不增減畫布高度。
         egui::Panel::top("photo_browser_toolbar")
-            .exact_size(40.0)
+            .exact_size(36.0)
+            .frame(
+                egui::Frame::NONE
+                    .fill(ThemeColors::BG_APP)
+                    .inner_margin(egui::Margin::symmetric(10, 4)),
+            )
             .show(ui, |ui| {
-                ui.horizontal(|ui| {
+                ui.horizontal_centered(|ui| {
+                    // 分段模式切換：「單張 | 縮圖總覽」
+                    ui.spacing_mut().item_spacing.x = 6.0;
                     if ui
                         .selectable_label(!self.photo_browser.grid_open, "單張")
                         .clicked()
@@ -158,6 +165,14 @@ impl ImageViewerApp {
                         self.photo_browser.grid_open = true;
                     }
                     ui.separator();
+                    let (cal_rect, _) =
+                        ui.allocate_exact_size(vec2(14.0, 14.0), egui::Sense::hover());
+                    crate::icons::paint(
+                        ui.painter(),
+                        cal_rect,
+                        crate::icons::Icon::Sort,
+                        ThemeColors::TEXT_SECONDARY,
+                    );
                     if ui
                         .selectable_label(
                             self.preferences.current.sort.mode == SortMode::Captured,
@@ -177,12 +192,25 @@ impl ImageViewerApp {
                             descending,
                         });
                     }
+                    ui.separator();
+                    let (date_icon_rect, _) =
+                        ui.allocate_exact_size(vec2(14.0, 14.0), egui::Sense::hover());
                     let summary = match self.playlist.date_filter() {
                         DateFilter::All => "日期篩選".to_owned(),
                         DateFilter::Undated => "無可用日期".to_owned(),
                         DateFilter::Day(day) => format!("日期：{day}"),
                     };
                     let active = self.playlist.date_filter() != &DateFilter::All;
+                    crate::icons::paint(
+                        ui.painter(),
+                        date_icon_rect,
+                        crate::icons::Icon::Calendar,
+                        if active {
+                            ThemeColors::ACCENT_HOVER
+                        } else {
+                            ThemeColors::TEXT_SECONDARY
+                        },
+                    );
                     let popup = ui.menu_button(
                         egui::RichText::new(summary).color(if active {
                             ThemeColors::ACCENT_HOVER
@@ -201,23 +229,37 @@ impl ImageViewerApp {
                     if active && ui.small_button("清除").clicked() {
                         self.apply_photo_filter(DateFilter::All);
                     }
-                    ui.label(format!(
-                        "{} / {} 張",
-                        self.playlist.len(),
-                        self.playlist.all_files().len()
-                    ));
-                    if self.photo_browser.request.is_some() {
-                        ui.add(egui::Spinner::new().size(16.0))
-                            .on_hover_text(format!(
-                                "讀取日期 {}/{}；可由日期篩選面板取消",
-                                self.photo_browser
-                                    .index
-                                    .progress()
-                                    .min(self.playlist.all_files().len()),
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.label(
+                            egui::RichText::new(format!(
+                                "{} / {} 張",
+                                self.playlist.len(),
                                 self.playlist.all_files().len()
-                            ));
-                    }
+                            ))
+                            .size(12.0)
+                            .color(ThemeColors::TEXT_SECONDARY),
+                        );
+                        if self.photo_browser.request.is_some() {
+                            ui.add(egui::Spinner::new().size(14.0))
+                                .on_hover_text(format!(
+                                    "讀取日期 {}/{}；可由日期篩選面板取消",
+                                    self.photo_browser
+                                        .index
+                                        .progress()
+                                        .min(self.playlist.all_files().len()),
+                                    self.playlist.all_files().len()
+                                ));
+                        }
+                    });
                 });
+                let rect = ui.max_rect();
+                ui.painter().line_segment(
+                    [
+                        pos2(rect.left() - 10.0, rect.bottom() + 4.0),
+                        pos2(rect.right() + 10.0, rect.bottom() + 4.0),
+                    ],
+                    egui::Stroke::new(1.0_f32, ThemeColors::STROKE_SUBTLE),
+                );
             });
     }
 
@@ -371,39 +413,56 @@ impl ImageViewerApp {
                                 );
                                 let current = self.session.as_ref().and_then(|s| s.source_path())
                                     == Some(path.as_path());
+                                let card_rect = rect.shrink(2.0);
                                 ui.painter().rect_filled(
-                                    rect.shrink(2.0),
-                                    4.0,
+                                    card_rect,
+                                    egui::CornerRadius::same(6),
                                     if current {
                                         ThemeColors::BG_WIDGET_ACTIVE
+                                    } else if response.hovered() {
+                                        ThemeColors::BG_WIDGET_HOVER
                                     } else {
-                                        ThemeColors::BG_WIDGET
+                                        ThemeColors::BG_CARD
                                     },
                                 );
-                                if current || response.hovered() {
-                                    ui.painter().rect_stroke(
-                                        rect.shrink(2.0),
-                                        4.0,
-                                        egui::Stroke::new(1.5_f32, ThemeColors::ACCENT),
-                                        egui::StrokeKind::Middle,
-                                    );
-                                }
+                                let border = if current {
+                                    egui::Stroke::new(1.8_f32, ThemeColors::ACCENT)
+                                } else if response.hovered() {
+                                    egui::Stroke::new(1.2_f32, ThemeColors::ACCENT_HOVER)
+                                } else {
+                                    egui::Stroke::new(1.0_f32, ThemeColors::STROKE_SUBTLE)
+                                };
+                                ui.painter().rect_stroke(
+                                    card_rect,
+                                    egui::CornerRadius::same(6),
+                                    border,
+                                    egui::StrokeKind::Middle,
+                                );
                                 let image_rect = Rect::from_min_size(
                                     rect.min + vec2(GRID_IMAGE_INSET, GRID_IMAGE_INSET),
                                     grid_image_box(width),
                                 );
-                                if ui.is_rect_visible(rect)
-                                    && let Some(texture) = self.grid_thumbnails.get_or_request(path)
-                                {
-                                    let size = texture.size_vec2();
-                                    let scale = (image_rect.width() / size.x)
-                                        .min(image_rect.height() / size.y);
-                                    ui.painter().image(
-                                        texture.id(),
-                                        Rect::from_center_size(image_rect.center(), size * scale),
-                                        Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
-                                        egui::Color32::WHITE,
-                                    );
+                                if ui.is_rect_visible(rect) {
+                                    if let Some(texture) = self.grid_thumbnails.get_or_request(path)
+                                    {
+                                        let size = texture.size_vec2();
+                                        let scale = (image_rect.width() / size.x)
+                                            .min(image_rect.height() / size.y);
+                                        let target = Rect::from_center_size(
+                                            image_rect.center(),
+                                            size * scale,
+                                        );
+                                        egui::Image::new(texture)
+                                            .corner_radius(egui::CornerRadius::same(4))
+                                            .paint_at(ui, target);
+                                    } else {
+                                        // 柔和圓角骨架方塊
+                                        ui.painter().rect_filled(
+                                            image_rect,
+                                            egui::CornerRadius::same(4),
+                                            ThemeColors::BG_WIDGET,
+                                        );
+                                    }
                                 }
                                 let filename =
                                     path.file_name().unwrap_or_default().to_string_lossy();

@@ -53,6 +53,13 @@ impl Default for ComparisonConfig {
     }
 }
 
+/// 空狀態引導卡觸發之動作
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EmptyCanvasAction {
+    OpenFile,
+    OpenFolder,
+}
+
 /// 雙圖比對浮動列觸發之動作
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ComparisonAction {
@@ -69,9 +76,11 @@ pub struct CanvasState<'a> {
     pub left_region: Rect,
     pub texture: Option<&'a TextureHandle>,
     pub image_dims: Option<(u32, u32)>,
+    pub is_opaque: bool,
     pub viewport: &'a mut ViewportState,
     pub left_texture: Option<&'a TextureHandle>,
     pub left_dims: Option<(u32, u32)>,
+    pub left_is_opaque: bool,
     pub left_viewport: &'a mut ViewportState,
     pub comparison: &'a mut ComparisonConfig,
     pub image_data: Option<&'a image::RgbaImage>,
@@ -79,10 +88,29 @@ pub struct CanvasState<'a> {
     pub magnifier_zoom: u32,
 }
 
+struct ViewportImage<'a> {
+    texture: &'a TextureHandle,
+    region: Rect,
+    dims: (u32, u32),
+    is_opaque: bool,
+}
+
 /// 中央影像畫布視圖
 pub struct CanvasView;
 
 impl CanvasView {
+    /// 取出空狀態引導卡觸發的開檔動作（不改變既有 `show` 簽名）。
+    pub fn take_empty_action(ctx: &egui::Context) -> Option<EmptyCanvasAction> {
+        let id = Id::unique("empty_canvas_action");
+        ctx.data_mut(|data| {
+            let action = data.get_temp::<EmptyCanvasAction>(id);
+            if action.is_some() {
+                data.remove::<EmptyCanvasAction>(id);
+            }
+            action
+        })
+    }
+
     /// 繪製中央畫布區域（自動依據 ComparisonConfig 呈現單圖或雙圖比對模式）
     pub fn show(
         ui: &mut Ui,
@@ -95,19 +123,37 @@ impl CanvasView {
         // 畫布總底色
         ui.painter().rect_filled(rect, 0.0, ThemeColors::BG_CANVAS);
 
+        let right_image = match (state.texture, state.image_dims) {
+            (Some(texture), Some(dims)) => Some(ViewportImage {
+                texture,
+                region: state.texture_region,
+                dims,
+                is_opaque: state.is_opaque,
+            }),
+            _ => None,
+        };
+
         let active_image_rect = if !state.comparison.is_active {
             // 單圖模式
             let (_resp, img_rect) = Self::render_viewport(
                 ui,
                 rect,
                 Id::unique("single_canvas_viewport"),
-                state.texture.map(|texture| (texture, state.texture_region)),
-                state.image_dims,
+                right_image,
                 state.viewport,
                 None,
             );
             img_rect
         } else {
+            let left_image = match (state.left_texture, state.left_dims) {
+                (Some(texture), Some(dims)) => Some(ViewportImage {
+                    texture,
+                    region: state.left_region,
+                    dims,
+                    is_opaque: state.left_is_opaque,
+                }),
+                _ => None,
+            };
             // 雙圖分割模式 (50% : 50%)
             let split_width = (rect.width() - 2.0) * 0.5;
             let left_rect = Rect::from_min_size(rect.min, vec2(split_width, rect.height()));
@@ -136,10 +182,7 @@ impl CanvasView {
                     ui,
                     left_rect,
                     Id::unique("left_canvas_viewport"),
-                    state
-                        .left_texture
-                        .map(|texture| (texture, state.left_region)),
-                    state.left_dims,
+                    left_image,
                     state.viewport,
                     Some(&left_label),
                 );
@@ -149,8 +192,7 @@ impl CanvasView {
                     ui,
                     right_rect,
                     Id::unique("right_canvas_viewport"),
-                    state.texture.map(|texture| (texture, state.texture_region)),
-                    state.image_dims,
+                    right_image,
                     state.viewport,
                     Some("✏️ 目前編輯 (Current Edit)"),
                 );
@@ -161,10 +203,7 @@ impl CanvasView {
                     ui,
                     left_rect,
                     Id::unique("left_canvas_viewport"),
-                    state
-                        .left_texture
-                        .map(|texture| (texture, state.left_region)),
-                    state.left_dims,
+                    left_image,
                     state.left_viewport,
                     Some(&left_label),
                 );
@@ -173,8 +212,7 @@ impl CanvasView {
                     ui,
                     right_rect,
                     Id::unique("right_canvas_viewport"),
-                    state.texture.map(|texture| (texture, state.texture_region)),
-                    state.image_dims,
+                    right_image,
                     state.viewport,
                     Some("✏️ 目前編輯 (Current Edit)"),
                 );
@@ -214,8 +252,7 @@ impl CanvasView {
         ui: &mut Ui,
         rect: Rect,
         id: Id,
-        texture: Option<(&TextureHandle, Rect)>,
-        image_dims: Option<(u32, u32)>,
+        image: Option<ViewportImage<'_>>,
         viewport: &mut ViewportState,
         label: Option<&str>,
     ) -> (Response, Option<Rect>) {
@@ -227,7 +264,13 @@ impl CanvasView {
         // 設置局部裁切範圍，防止圖片放大平移時超出視口
         let painter = ui.painter().with_clip_rect(rect);
 
-        if let (Some((tex, region)), Some((img_w_u, img_h_u))) = (texture, image_dims) {
+        if let Some(ViewportImage {
+            texture: tex,
+            region,
+            dims: (img_w_u, img_h_u),
+            is_opaque,
+        }) = image
+        {
             let img_w = img_w_u as f32;
             let img_h = img_h_u as f32;
 
@@ -253,8 +296,10 @@ impl CanvasView {
             let image_rect = Rect::from_center_size(center_pos, display_size);
             rendered_image_rect = Some(image_rect);
 
-            // 繪製微縮棋盤格襯底
-            Self::draw_checkerboard(&painter, image_rect);
+            // 僅針對含透明像素的影像繪製重複棋盤格紋理（單一 Quad，不逐格建立矩形）
+            if !is_opaque {
+                Self::draw_checkerboard(ui.ctx(), &painter, image_rect);
+            }
 
             // 繪製 GPU 紋理影像
             painter.image(
@@ -322,19 +367,99 @@ impl CanvasView {
                 }
             }
         } else {
-            // 空狀態引導介面
-            ui.scope_builder(UiBuilder::new().max_rect(rect), |ui| {
-                ui.centered_and_justified(|ui| {
-                    ui.vertical_centered(|ui| {
-                        ui.add_space(rect.height() * 0.35);
-                        ui.label(RichText::new("🖼").size(36.0).color(ThemeColors::TEXT_MUTED));
-                        ui.add_space(6.0);
-                        ui.label(
-                            RichText::new("無影像資料")
-                                .size(14.0)
+            // 品牌化空狀態引導卡片
+            let card_w = (rect.width() - 48.0).clamp(240.0, 380.0);
+            let card_h = 200.0;
+            let card_rect = Rect::from_center_size(rect.center(), vec2(card_w, card_h));
+            painter.rect_filled(card_rect, CornerRadius::same(12), ThemeColors::BG_PANEL);
+            // 虛線圓角邊框
+            let border_color = Color32::from_white_alpha(38);
+            let stroke = Stroke::new(1.2_f32, border_color);
+            let dash = 8.0_f32;
+            let gap = 5.0_f32;
+            let r = card_rect.shrink(1.0);
+            for (start, end) in [
+                (r.left_top(), r.right_top()),
+                (r.right_top(), r.right_bottom()),
+                (r.right_bottom(), r.left_bottom()),
+                (r.left_bottom(), r.left_top()),
+            ] {
+                let delta = end - start;
+                let len = delta.length();
+                if len <= 0.0 {
+                    continue;
+                }
+                let dir = delta / len;
+                let mut t = 0.0;
+                while t < len {
+                    let seg_end = (t + dash).min(len);
+                    painter.line_segment([start + dir * t, start + dir * seg_end], stroke);
+                    t += dash + gap;
+                }
+            }
+
+            ui.scope_builder(UiBuilder::new().max_rect(card_rect.shrink(16.0)), |ui| {
+                ui.vertical_centered(|ui| {
+                    ui.add_space(10.0);
+                    let (icon_rect, _) = ui.allocate_exact_size(vec2(44.0, 44.0), Sense::hover());
+                    crate::icons::paint(
+                        ui.painter(),
+                        icon_rect,
+                        crate::icons::Icon::Image,
+                        ThemeColors::TEXT_MUTED,
+                    );
+                    ui.add_space(8.0);
+                    ui.label(
+                        RichText::new("拖曳圖片、資料夾或壓縮檔至此處")
+                            .size(14.0)
+                            .strong()
+                            .color(ThemeColors::TEXT_PRIMARY),
+                    );
+                    ui.add_space(3.0);
+                    ui.label(
+                        RichText::new("支援 JPEG、PNG、WebP、GIF、TIFF、BMP、HEIC／AVIF、ZIP／7z")
+                            .size(11.0)
+                            .color(ThemeColors::TEXT_MUTED),
+                    );
+                    ui.add_space(14.0);
+                    ui.horizontal(|ui| {
+                        let total_w = 216.0;
+                        ui.add_space(((ui.available_width() - total_w) * 0.5).max(0.0));
+                        let open_btn = egui::Button::new(
+                            RichText::new("開啟圖片")
+                                .size(12.5)
                                 .strong()
+                                .color(Color32::WHITE),
+                        )
+                        .fill(ThemeColors::ACCENT)
+                        .corner_radius(CornerRadius::same(6))
+                        .min_size(vec2(102.0, 30.0));
+                        if ui.add(open_btn).clicked() {
+                            ui.ctx().data_mut(|data| {
+                                data.insert_temp(
+                                    Id::unique("empty_canvas_action"),
+                                    EmptyCanvasAction::OpenFile,
+                                );
+                            });
+                        }
+                        ui.add_space(8.0);
+                        let folder_btn = egui::Button::new(
+                            RichText::new("開啟資料夾")
+                                .size(12.5)
                                 .color(ThemeColors::TEXT_PRIMARY),
-                        );
+                        )
+                        .fill(ThemeColors::BG_WIDGET)
+                        .stroke(Stroke::new(1.0_f32, ThemeColors::STROKE_SUBTLE))
+                        .corner_radius(CornerRadius::same(6))
+                        .min_size(vec2(102.0, 30.0));
+                        if ui.add(folder_btn).clicked() {
+                            ui.ctx().data_mut(|data| {
+                                data.insert_temp(
+                                    Id::unique("empty_canvas_action"),
+                                    EmptyCanvasAction::OpenFolder,
+                                );
+                            });
+                        }
                     });
                 });
             });
@@ -373,116 +498,129 @@ impl CanvasView {
         (response, rendered_image_rect)
     }
 
-    /// 繪製頂部懸浮比對工具列
+    /// 繪製頂部懸浮比對工具列（使用 `egui::Area` 自適應內容寬度，避免溢出裁切）
     fn render_comparison_hud(
         ui: &mut Ui,
         rect: Rect,
         config: &ComparisonConfig,
         action: &mut Option<ComparisonAction>,
     ) {
-        let hud_size = vec2(480.0, 36.0);
-        let hud_rect = Rect::from_center_size(pos2(rect.center().x, rect.top() + 26.0), hud_size);
-
-        // 懸浮膠囊框背景
-        ui.painter().rect_filled(
-            hud_rect,
-            CornerRadius::same(18),
-            Color32::from_black_alpha(220),
-        );
-        ui.painter().rect_stroke(
-            hud_rect,
-            CornerRadius::same(18),
-            Stroke::new(1.0_f32, ThemeColors::BORDER),
-            egui::StrokeKind::Middle,
-        );
-
-        ui.scope_builder(UiBuilder::new().max_rect(hud_rect), |ui| {
-            ui.horizontal_centered(|ui| {
-                ui.add_space(12.0);
-
-                // 來源切換按鈕
-                let is_orig = config.source == ComparisonSource::Original;
-                let orig_btn =
-                    egui::Button::new(RichText::new("📷 原圖比對").size(12.0).color(if is_orig {
-                        ThemeColors::ACCENT
-                    } else {
-                        ThemeColors::TEXT_SECONDARY
-                    }));
-                if ui.add(orig_btn).clicked() && !is_orig {
-                    *action = Some(ComparisonAction::SetSource(ComparisonSource::Original));
-                }
-
-                let is_ref = config.source == ComparisonSource::Reference;
-                let ref_btn =
-                    egui::Button::new(RichText::new("📑 外部參考圖").size(12.0).color(if is_ref {
-                        ThemeColors::ACCENT
-                    } else {
-                        ThemeColors::TEXT_SECONDARY
-                    }));
-                if ui.add(ref_btn).clicked() && !is_ref {
-                    *action = Some(ComparisonAction::SetSource(ComparisonSource::Reference));
-                }
-
-                if is_ref && ui.button("📁 選擇...").clicked() {
-                    *action = Some(ComparisonAction::OpenReferenceFile);
-                }
-
-                ui.separator();
-
-                // 同步平移縮放切換
-                let sync_text = if config.sync_viewport {
-                    RichText::new("🔗 視口已同步")
-                        .size(12.0)
-                        .color(ThemeColors::ACCENT)
-                } else {
-                    RichText::new("⛓ 視口獨立")
-                        .size(12.0)
-                        .color(ThemeColors::TEXT_MUTED)
-                };
-                if ui.button(sync_text).clicked() {
-                    *action = Some(ComparisonAction::ToggleSync);
-                }
-
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    ui.add_space(8.0);
-                    if ui.button("✖ 退出比對").clicked() {
-                        *action = Some(ComparisonAction::CloseComparison);
-                    }
-                });
+        let top_offset = rect.top() + 12.0 - ui.ctx().content_rect().top();
+        let center_x_offset = rect.center().x - ui.ctx().content_rect().center().x;
+        egui::Area::new(Id::unique("comparison_hud"))
+            .order(egui::Order::Foreground)
+            .anchor(egui::Align2::CENTER_TOP, vec2(center_x_offset, top_offset))
+            .show(ui.ctx(), |ui| {
+                egui::Frame::NONE
+                    .fill(Color32::from_rgba_unmultiplied(28, 28, 34, 232))
+                    .stroke(Stroke::new(1.0_f32, ThemeColors::STROKE_SUBTLE))
+                    .corner_radius(CornerRadius::same(18))
+                    .shadow(egui::epaint::Shadow {
+                        offset: [0, 4],
+                        blur: 14,
+                        spread: 0,
+                        color: Color32::from_black_alpha(120),
+                    })
+                    .inner_margin(egui::Margin::symmetric(12, 5))
+                    .show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = 6.0;
+                            let is_orig = config.source == ComparisonSource::Original;
+                            if ui
+                                .selectable_label(
+                                    is_orig,
+                                    RichText::new("原圖比對").size(12.0).color(if is_orig {
+                                        ThemeColors::ACCENT_HOVER
+                                    } else {
+                                        ThemeColors::TEXT_SECONDARY
+                                    }),
+                                )
+                                .clicked()
+                                && !is_orig
+                            {
+                                *action =
+                                    Some(ComparisonAction::SetSource(ComparisonSource::Original));
+                            }
+                            let is_ref = config.source == ComparisonSource::Reference;
+                            if ui
+                                .selectable_label(
+                                    is_ref,
+                                    RichText::new("外部參考圖").size(12.0).color(if is_ref {
+                                        ThemeColors::ACCENT_HOVER
+                                    } else {
+                                        ThemeColors::TEXT_SECONDARY
+                                    }),
+                                )
+                                .clicked()
+                                && !is_ref
+                            {
+                                *action =
+                                    Some(ComparisonAction::SetSource(ComparisonSource::Reference));
+                            }
+                            if is_ref && ui.small_button("選擇…").clicked() {
+                                *action = Some(ComparisonAction::OpenReferenceFile);
+                            }
+                            ui.separator();
+                            if crate::icons::icon_toggle_button(
+                                ui,
+                                crate::icons::Icon::Link,
+                                config.sync_viewport,
+                                if config.sync_viewport {
+                                    "視口已同步（點擊切換為獨立）"
+                                } else {
+                                    "視口獨立（點擊切換為同步）"
+                                },
+                            )
+                            .clicked()
+                            {
+                                *action = Some(ComparisonAction::ToggleSync);
+                            }
+                            ui.separator();
+                            if ui.small_button("退出比對").clicked() {
+                                *action = Some(ComparisonAction::CloseComparison);
+                            }
+                        });
+                    });
             });
-        });
     }
 
-    /// 繪製微縮棋盤格背景（指示透明區域）
-    fn draw_checkerboard(painter: &egui::Painter, rect: Rect) {
-        painter.rect_filled(rect, 0.0, Color32::from_rgb(20, 20, 24));
-
-        let tile_size = 16.0;
-        let mut x = rect.left();
-        let mut row_even = true;
-
-        let dark_color = Color32::from_rgb(24, 24, 28);
-        let light_color = Color32::from_rgb(32, 32, 38);
-
-        while x < rect.right() {
-            let mut y = rect.top();
-            let mut col_even = row_even;
-            let tile_w = (rect.right() - x).min(tile_size);
-
-            while y < rect.bottom() {
-                let tile_h = (rect.bottom() - y).min(tile_size);
-                let color = if col_even { dark_color } else { light_color };
-                painter.rect_filled(
-                    Rect::from_min_size(pos2(x, y), vec2(tile_w, tile_h)),
-                    0.0,
-                    color,
-                );
-                y += tile_size;
-                col_even = !col_even;
-            }
-            x += tile_size;
-            row_even = !row_even;
+    /// 以 GPU 重複紋理繪製可見範圍內的棋盤格背景（指示透明區域，單一 Quad）
+    fn draw_checkerboard(ctx: &egui::Context, painter: &egui::Painter, rect: Rect) {
+        let visible = rect.intersect(painter.clip_rect());
+        if !visible.is_positive() {
+            return;
         }
+        let tex_id = Id::unique("canvas_checkerboard_tex");
+        let texture = ctx
+            .data(|data| data.get_temp::<TextureHandle>(tex_id))
+            .unwrap_or_else(|| {
+                let dark = Color32::from_rgb(24, 24, 28);
+                let light = Color32::from_rgb(32, 32, 38);
+                let image = egui::ColorImage::new([2, 2], vec![dark, light, light, dark]);
+                let options = egui::TextureOptions {
+                    magnification: egui::TextureFilter::Nearest,
+                    minification: egui::TextureFilter::Nearest,
+                    wrap_mode: egui::TextureWrapMode::Repeat,
+                    mipmap_mode: None,
+                };
+                let handle = ctx.load_texture("canvas_checkerboard", image, options);
+                ctx.data_mut(|data| data.insert_temp(tex_id, handle.clone()));
+                handle
+            });
+
+        // 每個 2×2 紋理單元對應 32 邏輯點（單格 16 邏輯點）
+        const PERIOD: f32 = 32.0;
+        let uv = Rect::from_min_max(
+            pos2(
+                (visible.left() - rect.left()) / PERIOD,
+                (visible.top() - rect.top()) / PERIOD,
+            ),
+            pos2(
+                (visible.right() - rect.left()) / PERIOD,
+                (visible.bottom() - rect.top()) / PERIOD,
+            ),
+        );
+        painter.image(texture.id(), visible, uv, Color32::WHITE);
     }
 }
 
@@ -515,8 +653,12 @@ mod region_tests {
                         ui,
                         ui.available_rect_before_wrap(),
                         Id::unique("crop_test"),
-                        Some((&texture, region)),
-                        Some((100, 200)),
+                        Some(ViewportImage {
+                            texture: &texture,
+                            region,
+                            dims: (100, 200),
+                            is_opaque: false,
+                        }),
                         &mut view,
                         None,
                     )
@@ -555,5 +697,63 @@ mod region_tests {
             .fold(f32::NEG_INFINITY, f32::max);
         assert_eq!(pos2(min_x, min_y), full.min + vec2(25.0, 100.0));
         assert_eq!(pos2(max_x, max_y), full.min + vec2(75.0, 200.0));
+    }
+
+    #[test]
+    fn checkerboard_uses_single_tiled_quad_at_high_zoom() {
+        let ctx = egui::Context::default();
+        let texture = ctx.load_texture(
+            "large",
+            egui::ColorImage::filled([4, 4], Color32::WHITE),
+            Default::default(),
+        );
+        let region = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
+
+        for is_opaque in [false, true] {
+            let mut view = ViewportState::new();
+            view.auto_fit = false;
+            view.zoom = 4.0; // 4000×3000 → 16000×12000 邏輯點
+            let output = ctx.run_test_pass(
+                egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(800.0, 600.0))),
+                    ..Default::default()
+                },
+                |ctx| {
+                    egui::CentralPanel::default().show_root(ctx, |ui| {
+                        CanvasView::render_viewport(
+                            ui,
+                            ui.available_rect_before_wrap(),
+                            Id::unique("checker_test"),
+                            Some(ViewportImage {
+                                texture: &texture,
+                                region,
+                                dims: (4000, 3000),
+                                is_opaque,
+                            }),
+                            &mut view,
+                            None,
+                        );
+                    });
+                },
+            );
+            assert!(
+                output.shapes.len() < 30,
+                "放大至 16000×12000 不得逐格繪製棋盤矩形：shapes={}",
+                output.shapes.len()
+            );
+            let checker_meshes = output
+                .shapes
+                .iter()
+                .filter(|shape| match &shape.shape {
+                    egui::Shape::Mesh(mesh) => mesh.texture_id != texture.id(),
+                    _ => false,
+                })
+                .count();
+            if is_opaque {
+                assert_eq!(checker_meshes, 0, "不透明影像應略過棋盤格");
+            } else {
+                assert_eq!(checker_meshes, 1, "透明影像應只繪製單一重複紋理 Quad");
+            }
+        }
     }
 }

@@ -232,8 +232,18 @@ impl ImageViewerApp {
         match result.operation {
             PixelOperation::Adjust(params) => {
                 self.pending_adjustment = None;
+                self.proxy_preview = None;
+                self.needs_full_res_upgrade = false;
                 if let (Some(session), Ok(image)) = (&mut self.session, result.pixels) {
                     session.set_preview_image(image, params);
+                }
+            }
+            PixelOperation::AdjustProxy(params) => {
+                self.pending_adjustment = None;
+                if let (Some(identity), Ok(image)) = (result.identity, result.pixels) {
+                    // 代理預覽僅用於互動顯示，不寫入 session.preview_image。
+                    self.proxy_preview = Some((identity, params, image));
+                    self.needs_full_res_upgrade = true;
                 }
             }
             PixelOperation::Geometry(op) => {

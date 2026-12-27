@@ -13,6 +13,7 @@ mod document_io;
 mod duplicate_preview_loader;
 pub mod file_actions;
 pub mod histogram_loader;
+pub mod icons;
 pub mod navigation_guard;
 pub mod panels;
 pub mod playlist;

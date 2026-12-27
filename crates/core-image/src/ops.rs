@@ -256,10 +256,9 @@ pub fn apply_adjustments_rgba_cached(
         brightness: params.brightness,
         contrast: params.contrast,
         saturation: params.saturation,
+        curves: params.curves.combined_lut(),
     };
-    let mut image = crate::filters::apply_color_pipeline(input, &cfg);
-    params.curves.apply_in_place(&mut image);
-    image
+    crate::filters::apply_color_pipeline(input, &cfg)
 }
 
 /// 對 DynamicImage 套用完整的微調參數管線

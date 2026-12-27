@@ -122,6 +122,7 @@ fn golden_samples_match_pyqt6_within_one_level() {
             brightness: case["brightness"].as_f64().unwrap() as f32,
             contrast: case["contrast"].as_f64().unwrap() as f32,
             saturation: case["saturation"].as_f64().unwrap() as f32,
+            curves: None,
         };
         let out = apply_color_pipeline(&img, &cfg);
         let expected = decode_base64(case["pixels"].as_str().unwrap());
@@ -520,6 +521,7 @@ fn pipeline_order_is_clarity_then_color_then_curves_and_cache_matches() {
             brightness: params.brightness,
             contrast: params.contrast,
             saturation: params.saturation,
+            curves: None,
         },
     );
     params.curves.apply_in_place(&mut expected);

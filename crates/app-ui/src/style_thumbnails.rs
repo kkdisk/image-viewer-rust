@@ -59,12 +59,15 @@ pub struct StyleThumbnailLoader {
     pending: PendingJob,
     wake: mpsc::SyncSender<()>,
     results: mpsc::Receiver<StyleThumbnailResult>,
+    repaint: Arc<std::sync::OnceLock<egui::Context>>,
 }
 
 impl Default for StyleThumbnailLoader {
     fn default() -> Self {
         let pending: PendingJob = Arc::new(Mutex::new(None));
         let worker_pending = Arc::clone(&pending);
+        let repaint = Arc::new(std::sync::OnceLock::<egui::Context>::new());
+        let rp = Arc::clone(&repaint);
         let (wake, receiver) = mpsc::sync_channel(1);
         let (sender, results) = mpsc::channel();
         std::thread::spawn(move || {
@@ -86,17 +89,24 @@ impl Default for StyleThumbnailLoader {
                 {
                     break;
                 }
+                if let Some(ctx) = rp.get() {
+                    ctx.request_repaint();
+                }
             }
         });
         Self {
             pending,
             wake,
             results,
+            repaint,
         }
     }
 }
 
 impl StyleThumbnailLoader {
+    pub fn bind_repaint_ctx(&self, ctx: &egui::Context) {
+        let _ = self.repaint.set(ctx.clone());
+    }
     pub fn request(&self, identity: Identity, base: Arc<RgbaImage>) {
         if let Ok(mut pending) = self.pending.lock() {
             *pending = Some((identity, base));
@@ -125,6 +135,9 @@ pub struct StyleThumbnails {
 }
 
 impl StyleThumbnails {
+    pub fn bind_repaint_ctx(&self, ctx: &egui::Context) {
+        self.loader.bind_repaint_ctx(ctx);
+    }
     /// 依目前底圖同步：身分改變立即清空舊縮圖，`visible` 時才排入背景工作。
     pub fn sync(
         &mut self,

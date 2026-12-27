@@ -13,12 +13,15 @@ pub struct HistogramLoader {
     pending: Arc<Mutex<Option<Arc<RgbaImage>>>>,
     wake: mpsc::SyncSender<()>,
     results: mpsc::Receiver<HistogramResult>,
+    repaint: Arc<std::sync::OnceLock<egui::Context>>,
 }
 
 impl Default for HistogramLoader {
     fn default() -> Self {
         let pending = Arc::new(Mutex::new(None::<Arc<RgbaImage>>));
         let worker_pending = Arc::clone(&pending);
+        let repaint = Arc::new(std::sync::OnceLock::<egui::Context>::new());
+        let rp = Arc::clone(&repaint);
         let (wake, receiver) = mpsc::sync_channel(1);
         let (sender, results) = mpsc::channel();
         std::thread::spawn(move || {
@@ -32,6 +35,9 @@ impl Default for HistogramLoader {
                     if sender.send(HistogramResult { image, histogram }).is_err() {
                         break;
                     }
+                    if let Some(ctx) = rp.get() {
+                        ctx.request_repaint();
+                    }
                 }
             }
         });
@@ -39,11 +45,15 @@ impl Default for HistogramLoader {
             pending,
             wake,
             results,
+            repaint,
         }
     }
 }
 
 impl HistogramLoader {
+    pub fn bind_repaint_ctx(&self, ctx: &egui::Context) {
+        let _ = self.repaint.set(ctx.clone());
+    }
     pub fn request(&self, image: Arc<RgbaImage>) {
         if let Ok(mut pending) = self.pending.lock() {
             *pending = Some(image);

@@ -19,10 +19,16 @@ pub struct FileInfo {
 
 impl FileInfo {
     pub(crate) fn read(path: &Path) -> Self {
+        let photo = core_image::exif::read_photo_metadata(path);
+        Self::from_loaded(path, photo)
+    }
+
+    /// 重用載入管線已讀得的 EXIF 元資料，避免重複開檔。
+    pub(crate) fn from_loaded(path: &Path, photo: core_image::exif::PhotoMetadata) -> Self {
         let metadata = std::fs::metadata(path).ok();
         let (format, color) = core_image::formats::describe(path);
         Self {
-            photo: core_image::exif::read_photo_metadata(path),
+            photo,
             full_path: std::path::absolute(path).ok(),
             bytes: metadata.as_ref().map(|m| m.len()),
             modified: metadata.and_then(|m| m.modified().ok()),
@@ -166,10 +172,28 @@ impl ImageViewerApp {
             )
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
-                    ui.selectable_value(&mut self.convenience.info_tab, false, "調整");
-                    ui.selectable_value(&mut self.convenience.info_tab, true, "資訊");
+                    egui::Frame::NONE
+                        .fill(crate::theme::ThemeColors::BG_APP)
+                        .corner_radius(egui::CornerRadius::same(6))
+                        .stroke(egui::Stroke::new(
+                            1.0_f32,
+                            crate::theme::ThemeColors::STROKE_SUBTLE,
+                        ))
+                        .inner_margin(egui::Margin::symmetric(3, 2))
+                        .show(ui, |ui| {
+                            ui.spacing_mut().item_spacing.x = 2.0;
+                            ui.selectable_value(&mut self.convenience.info_tab, false, "調整");
+                            ui.selectable_value(&mut self.convenience.info_tab, true, "資訊");
+                        });
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui.button("×").on_hover_text("收合側欄").clicked() {
+                        if crate::icons::icon_toggle_button(
+                            ui,
+                            crate::icons::Icon::Close,
+                            false,
+                            "收合側欄",
+                        )
+                        .clicked()
+                        {
                             self.show_side_panel = false;
                         }
                     });
@@ -229,89 +253,136 @@ impl ImageViewerApp {
         let photo = &self.convenience.info.photo;
         let info = &self.convenience.info;
         let dimensions = session.active_image().dimensions();
-        ui.heading("圖片資訊");
-        ui.label(
-            egui::RichText::new("唯讀資訊")
-                .small()
-                .color(crate::theme::ThemeColors::TEXT_SECONDARY),
-        );
+        let card = || {
+            egui::Frame::NONE
+                .fill(crate::theme::ThemeColors::BG_CARD)
+                .corner_radius(egui::CornerRadius::same(8))
+                .stroke(egui::Stroke::new(
+                    1.0_f32,
+                    crate::theme::ThemeColors::STROKE_SUBTLE,
+                ))
+                .inner_margin(egui::Margin::same(10))
+        };
+        let row = |ui: &mut egui::Ui, label: &str, value: &str| {
+            ui.label(
+                egui::RichText::new(label)
+                    .size(12.0)
+                    .color(crate::theme::ThemeColors::TEXT_SECONDARY),
+            );
+            ui.label(
+                egui::RichText::new(value)
+                    .size(12.0)
+                    .color(crate::theme::ThemeColors::TEXT_PRIMARY),
+            );
+            ui.end_row();
+        };
+
+        card().show(ui, |ui| {
+            ui.label(
+                egui::RichText::new("圖片資訊")
+                    .strong()
+                    .color(crate::theme::ThemeColors::TEXT_PRIMARY),
+            );
+            ui.add_space(4.0);
+            egui::Grid::new("image_info_summary")
+                .num_columns(2)
+                .spacing([10.0, 5.0])
+                .show(ui, |ui| {
+                    row(
+                        ui,
+                        photo.datetime_source.unwrap_or("拍攝時間"),
+                        photo
+                            .captured_at
+                            .as_deref()
+                            .unwrap_or("未記錄有效 EXIF 日期時間"),
+                    );
+                    if let Some(camera) = photo.camera_label() {
+                        row(ui, "拍攝相機", &camera);
+                    }
+                    row(
+                        ui,
+                        "尺寸",
+                        &format!("{} × {} px", dimensions.0, dimensions.1),
+                    );
+                    row(ui, "格式", &info.format);
+                    if let Some(color) = &info.color {
+                        row(ui, "色彩", color);
+                    }
+                    let size_str = info.bytes.map_or_else(
+                        || "未知".into(),
+                        |n| format!("{:.2} MiB", n as f64 / 1048576.0),
+                    );
+                    row(ui, "檔案大小", &size_str);
+                });
+        });
         ui.add_space(6.0);
-        ui.label(format!(
-            "{}：{}",
-            photo.datetime_source.unwrap_or("拍攝時間"),
-            photo
-                .captured_at
-                .as_deref()
-                .unwrap_or("未記錄有效 EXIF 日期時間")
-        ));
-        if let Some(camera) = photo.camera_label() {
-            ui.label(format!("拍攝相機：{camera}"));
-        }
-        ui.label(format!("尺寸：{} × {} px", dimensions.0, dimensions.1));
-        ui.label(format!("格式：{}", info.format));
-        if let Some(color) = &info.color {
-            ui.label(format!("色彩：{color}"));
-        }
-        ui.label(format!(
-            "檔案大小：{}",
-            info.bytes.map_or_else(
-                || "未知".into(),
-                |n| format!("{:.2} MiB", n as f64 / 1048576.0)
-            )
-        ));
-        ui.separator();
-        ui.label("來源路徑");
-        let path = self.display_source_path();
-        let path = path.as_deref().unwrap_or("未命名");
-        ui.add(egui::Label::new(path).truncate())
-            .on_hover_text(path);
-        if ui
-            .add_enabled(
-                self.session
-                    .as_ref()
-                    .and_then(|s| s.source_path())
-                    .is_some(),
-                egui::Button::new("複製完整路徑"),
-            )
-            .clicked()
-        {
-            self.copy_source_path(ui.ctx());
-        }
-        ui.separator();
-        egui::CollapsingHeader::new("進階資訊").show(ui, |ui| {
-            ui.label(format!(
-                "EXIF 時區：{}",
-                photo
-                    .timezone
-                    .as_deref()
-                    .unwrap_or("未記錄，保留相機當地時間")
-            ));
-            ui.label(format!("來源 EXIF 方向：{}", photo.orientation_label()));
-            ui.label(format!(
-                "原始尺寸：{} × {} px",
-                session.original_image().width(),
-                session.original_image().height()
-            ));
-            ui.label(format!("修改時間：{}", format_timestamp(info.modified)));
-            ui.label(format!(
-                "檔案大小：{}",
-                info.bytes
-                    .map_or_else(|| "未知".into(), |n| format!("{n} 位元組"))
-            ));
-            ui.label(if self.animated_source {
-                "動畫：僅顯示第一格"
-            } else {
-                "靜態圖片"
-            });
-            if self.is_current_image_from_archive() {
-                ui.label("壓縮檔來源：只能另存外部");
+        card().show(ui, |ui| {
+            ui.label(
+                egui::RichText::new("來源路徑")
+                    .strong()
+                    .color(crate::theme::ThemeColors::TEXT_PRIMARY),
+            );
+            ui.add_space(2.0);
+            let path = self.display_source_path();
+            let path = path.as_deref().unwrap_or("未命名");
+            ui.add(egui::Label::new(path).truncate())
+                .on_hover_text(path);
+            ui.add_space(4.0);
+            if ui
+                .add_enabled(
+                    self.session
+                        .as_ref()
+                        .and_then(|s| s.source_path())
+                        .is_some(),
+                    egui::Button::new("複製完整路徑"),
+                )
+                .clicked()
+            {
+                self.copy_source_path(ui.ctx());
             }
         });
-        if let Some(history) = self.history_details() {
-            egui::CollapsingHeader::new("編輯歷史與記憶體").show(ui, |ui| {
-                ui.label(history);
+        ui.add_space(6.0);
+        card().show(ui, |ui| {
+            egui::CollapsingHeader::new(
+                egui::RichText::new("進階資訊")
+                    .strong()
+                    .color(crate::theme::ThemeColors::TEXT_PRIMARY),
+            )
+            .show(ui, |ui| {
+                ui.label(format!(
+                    "EXIF 時區：{}",
+                    photo
+                        .timezone
+                        .as_deref()
+                        .unwrap_or("未記錄，保留相機當地時間")
+                ));
+                ui.label(format!("來源 EXIF 方向：{}", photo.orientation_label()));
+                ui.label(format!(
+                    "原始尺寸：{} × {} px",
+                    session.original_image().width(),
+                    session.original_image().height()
+                ));
+                ui.label(format!("修改時間：{}", format_timestamp(info.modified)));
+                ui.label(format!(
+                    "檔案大小：{}",
+                    info.bytes
+                        .map_or_else(|| "未知".into(), |n| format!("{n} 位元組"))
+                ));
+                ui.label(if self.animated_source {
+                    "動畫：僅顯示第一格"
+                } else {
+                    "靜態圖片"
+                });
+                if self.is_current_image_from_archive() {
+                    ui.label("壓縮檔來源：只能另存外部");
+                }
             });
-        }
+            if let Some(history) = self.history_details() {
+                egui::CollapsingHeader::new("編輯歷史與記憶體").show(ui, |ui| {
+                    ui.label(history);
+                });
+            }
+        });
     }
 }
 

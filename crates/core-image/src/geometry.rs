@@ -73,29 +73,39 @@ impl EditOperation {
                         image::imageops::FilterType::Nearest,
                     ));
                 }
+                // 全不透明快速路徑：直接雙三次縮放，免去整張影像複製與預乘／反預乘。
+                use rayon::prelude::*;
+                if source.as_raw().par_chunks_exact(4).all(|p| p[3] == 255) {
+                    return Ok(image::imageops::resize(
+                        source,
+                        width,
+                        height,
+                        image::imageops::FilterType::CatmullRom,
+                    ));
+                }
                 // 透明圖預乘後取樣，避免全透明像素的隱藏色形成邊線。
                 let mut pixels = source.clone();
-                for pixel in pixels.pixels_mut() {
+                pixels.as_mut().par_chunks_exact_mut(4).for_each(|pixel| {
                     let alpha = u16::from(pixel[3]);
-                    for channel in &mut pixel.0[..3] {
+                    for channel in &mut pixel[..3] {
                         *channel = ((u16::from(*channel) * alpha + 127) / 255) as u8;
                     }
-                }
+                });
                 let mut result = image::imageops::resize(
                     &pixels,
                     width,
                     height,
                     image::imageops::FilterType::CatmullRom,
                 );
-                for pixel in result.pixels_mut() {
+                result.as_mut().par_chunks_exact_mut(4).for_each(|pixel| {
                     let alpha = u32::from(pixel[3]);
-                    for channel in &mut pixel.0[..3] {
+                    for channel in &mut pixel[..3] {
                         *channel = (u32::from(*channel) * 255 + alpha / 2)
                             .checked_div(alpha)
                             .unwrap_or(0)
                             .min(255) as u8;
                     }
-                }
+                });
                 Ok(result)
             }
         }
