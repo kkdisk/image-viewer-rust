@@ -13,6 +13,28 @@ pub enum SortMode {
     Captured,
     Size,
 }
+impl SortMode {
+    /// 選單與工具列共用的顯示順序。
+    pub const ALL: [Self; 4] = [Self::Natural, Self::Captured, Self::Modified, Self::Size];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Natural => "檔名",
+            Self::Captured => "拍攝日期",
+            Self::Modified => "檔案日期",
+            Self::Size => "檔案大小",
+        }
+    }
+
+    pub fn description(self) -> &'static str {
+        match self {
+            Self::Natural => "依檔名自然排序（2 排在 10 之前）",
+            Self::Captured => "依 EXIF 拍攝時間（相機當地時間）；沒有拍攝時間者排在最後",
+            Self::Modified => "依檔案的修改時間，不需要 EXIF",
+            Self::Size => "依檔案大小",
+        }
+    }
+}
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SortOptions {
     pub mode: SortMode,

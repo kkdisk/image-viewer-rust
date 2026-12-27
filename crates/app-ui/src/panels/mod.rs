@@ -352,17 +352,10 @@ impl MenuBar {
                             ui.close();
                         }
                         ui.menu_button("排序", |ui| {
-                            for (mode, label) in [
-                                (crate::playlist::SortMode::Natural, "自然檔名"),
-                                (
-                                    crate::playlist::SortMode::Captured,
-                                    "拍攝時間（相機當地時間）",
-                                ),
-                                (crate::playlist::SortMode::Modified, "修改日期"),
-                                (crate::playlist::SortMode::Size, "檔案大小"),
-                            ] {
+                            for mode in crate::playlist::SortMode::ALL {
                                 if ui
-                                    .selectable_label(state.sort.mode == mode, label)
+                                    .selectable_label(state.sort.mode == mode, mode.label())
+                                    .on_hover_text(mode.description())
                                     .clicked()
                                 {
                                     triggered_action =

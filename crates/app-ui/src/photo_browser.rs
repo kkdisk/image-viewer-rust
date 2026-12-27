@@ -173,18 +173,19 @@ impl ImageViewerApp {
                         crate::icons::Icon::Sort,
                         ThemeColors::TEXT_SECONDARY,
                     );
-                    if ui
-                        .selectable_label(
-                            self.preferences.current.sort.mode == SortMode::Captured,
-                            "依拍攝時間排序",
-                        )
-                        .clicked()
-                    {
-                        self.set_sort_options(SortOptions {
-                            mode: SortMode::Captured,
-                            descending: self.preferences.current.sort.descending,
-                        });
-                    }
+                    let sort = self.preferences.current.sort;
+                    ui.menu_button(format!("排序：{}", sort.mode.label()), |ui| {
+                        for mode in SortMode::ALL {
+                            if ui
+                                .selectable_label(sort.mode == mode, mode.label())
+                                .on_hover_text(mode.description())
+                                .clicked()
+                            {
+                                self.set_sort_options(SortOptions { mode, ..sort });
+                                ui.close();
+                            }
+                        }
+                    });
                     let mut descending = self.preferences.current.sort.descending;
                     if ui.checkbox(&mut descending, "降冪").changed() {
                         self.set_sort_options(SortOptions {
@@ -946,6 +947,79 @@ mod tests {
             );
         }
         assert!(heights.iter().all(|h| (*h - heights[0]).abs() < 0.01));
+    }
+
+    #[test]
+    fn 工具列可切換為檔案日期排序並可切回檔名() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = ["a.png", "b.png", "c.png"].map(|name| dir.path().join(name));
+        for (path, seconds) in paths.iter().zip([300, 100, 200]) {
+            std::fs::write(path, [0]).unwrap();
+            std::fs::OpenOptions::new()
+                .write(true)
+                .open(path)
+                .unwrap()
+                .set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(seconds))
+                .unwrap();
+        }
+        let [a, b, c] = paths;
+        let ctx = egui::Context::default();
+        crate::theme::apply_theme(&ctx);
+        let mut app = ImageViewerApp::default();
+        app.playlist.scan_directory(dir.path()).unwrap();
+        app.playlist.try_select_existing(&a);
+        let draw = |app: &mut ImageViewerApp, events| {
+            ctx.run_test_pass(
+                egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(800.0, 600.0))),
+                    events,
+                    ..Default::default()
+                },
+                |ctx| {
+                    ctx.root_ui(|ui| app.show_photo_toolbar(ui));
+                },
+            )
+        };
+        let click = |app: &mut ImageViewerApp, label: &str| {
+            for _ in 0..2 {
+                let _ = draw(app, vec![]);
+            }
+            let pos = draw(app, vec![])
+                .shapes
+                .iter()
+                .find_map(|shape| match &shape.shape {
+                    egui::Shape::Text(text) if text.galley.text() == label => {
+                        Some(text.pos + text.galley.size() * 0.5)
+                    }
+                    _ => None,
+                })
+                .unwrap_or_else(|| panic!("找不到控制：{label}"));
+            for pressed in [true, false] {
+                let _ = draw(
+                    app,
+                    vec![
+                        egui::Event::PointerMoved(pos),
+                        egui::Event::PointerButton {
+                            pos,
+                            button: egui::PointerButton::Primary,
+                            pressed,
+                            modifiers: Default::default(),
+                        },
+                    ],
+                );
+            }
+        };
+        click(&mut app, "排序：檔名");
+        click(&mut app, "檔案日期");
+        assert_eq!(app.preferences.current.sort.mode, SortMode::Modified);
+        assert_eq!(app.playlist.files(), &[b.clone(), c.clone(), a.clone()]);
+        assert_eq!(app.playlist.current_file(), Some(&a), "切換排序須保留選取");
+        click(&mut app, "降冪");
+        assert_eq!(app.playlist.files(), &[a.clone(), c.clone(), b.clone()]);
+        click(&mut app, "排序：檔案日期");
+        click(&mut app, "檔名");
+        assert_eq!(app.preferences.current.sort.mode, SortMode::Natural);
+        assert_eq!(app.playlist.files(), &[c, b, a]);
     }
 
     #[test]
