@@ -58,7 +58,13 @@ impl StatusBar {
             .frame(
                 egui::Frame::NONE
                     .fill(ThemeColors::BG_PANEL)
-                    .inner_margin(Margin::symmetric(12, 4)),
+                    // 下邊距少 1pt，留給面板自帶的分隔線，內容合計剛好 56pt。
+                    .inner_margin(Margin {
+                        left: 12,
+                        right: 12,
+                        top: 4,
+                        bottom: 3,
+                    }),
             )
             .show(ui, |ui| {
                 // 頂部細緻高光分隔線
@@ -136,6 +142,9 @@ impl StatusBar {
                         .inner_margin(Margin::symmetric(4, 1))
                         .show(ui, |ui| {
                             ui.spacing_mut().item_spacing.x = 4.0;
+                            // 全域按鈕內距會使膠囊高於第二列的 24pt，下緣被固定高度的狀態列裁掉。
+                            ui.spacing_mut().button_padding.y = 1.0;
+                            ui.spacing_mut().interact_size.y = 20.0;
                             ui.add_enabled_ui(state.document != DocumentStatus::Empty, |ui| {
                                 if ui
                                     .add_enabled(

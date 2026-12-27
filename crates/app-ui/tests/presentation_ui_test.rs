@@ -435,3 +435,61 @@ fn notification_changes_keep_the_canvas_area_stable() {
         }
     }
 }
+
+#[test]
+fn status_bar_controls_stay_inside_the_fixed_height() {
+    fn assert_inside(shape: &egui::Shape, clip: egui::Rect, context: &str) {
+        let (name, rect) = match shape {
+            egui::Shape::Text(text) => (text.galley.text(), text.visual_bounding_rect()),
+            egui::Shape::Rect(rect) => ("外框", rect.rect),
+            egui::Shape::Vec(shapes) => {
+                for shape in shapes {
+                    assert_inside(shape, clip, context);
+                }
+                return;
+            }
+            _ => return,
+        };
+        assert!(
+            !rect.is_positive() || (rect.top() >= clip.top() && rect.bottom() <= clip.bottom()),
+            "{context}：「{name}」{rect:?} 超出可見範圍 {clip:?}"
+        );
+    }
+    for pixels_per_point in [1.0, 1.25, 1.5, 2.0] {
+        for document in [
+            DocumentStatus::Empty,
+            DocumentStatus::Saved,
+            DocumentStatus::Preview {
+                committed_dirty: true,
+                computing: true,
+            },
+        ] {
+            let ctx = egui::Context::default();
+            app_ui::theme::apply_theme(&ctx);
+            ctx.set_pixels_per_point(pixels_per_point);
+            let state = StatusBarState {
+                animated: true,
+                filename: Some("ChatGPT Image 2026年9月9日 下午04_29_00.png"),
+                dimensions: Some((1086, 1448)),
+                zoom: 4.0,
+                document,
+                playlist_info: Some((11, 259)),
+                notification: Some("正在背景載入圖片…"),
+                history_details: None,
+            };
+            // 前幾幀等待字型與顯示倍率生效。
+            for _ in 0..3 {
+                status_frame(&ctx, &state, vec![]);
+            }
+            let (output, _) = status_frame(&ctx, &state, vec![]);
+            assert!(!output.shapes.is_empty());
+            for shape in &output.shapes {
+                assert_inside(
+                    &shape.shape,
+                    shape.clip_rect,
+                    &format!("{document:?}、顯示倍率 {pixels_per_point}"),
+                );
+            }
+        }
+    }
+}
