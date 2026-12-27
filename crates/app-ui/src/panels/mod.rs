@@ -272,6 +272,7 @@ impl MenuBar {
                             for mode in [
                                 crate::preferences::SamplingMode::Fast,
                                 crate::preferences::SamplingMode::HighQuality,
+                                crate::preferences::SamplingMode::Sharp,
                                 crate::preferences::SamplingMode::Pixel,
                             ] {
                                 if ui

@@ -67,6 +67,9 @@ impl Default for DisplayTexture {
                                 &*crop, size, key.limit,
                             )
                         }
+                        (SamplingMode::Sharp, Some(size)) => {
+                            core_image::display_preview::sharp_preview(&*crop, size, key.limit)
+                        }
                         (SamplingMode::Pixel, _) => {
                             let [w, h] = core_image::display_preview::bounded_display_size(
                                 [width, height],
@@ -186,10 +189,17 @@ impl DisplayTexture {
         }
         if self.sampling == SamplingMode::Pixel {
             key.sampling = SamplingMode::Pixel;
-        } else if self.sampling == SamplingMode::HighQuality {
+        } else if matches!(
+            self.sampling,
+            SamplingMode::HighQuality | SamplingMode::Sharp
+        ) {
             let remaining = (0.150 - (now - self.changed_at)).max(0.0);
             if remaining == 0.0 && !interacting {
                 key = high_quality_key(key, source.dimensions(), view, rect, density);
+                // 未放大（無目標尺寸）時兩種模式結果相同，沿用快速鍵不重算。
+                if key.target.is_some() {
+                    key.sampling = self.sampling;
+                }
             } else {
                 ctx.request_repaint_after(std::time::Duration::from_secs_f64(remaining.max(0.016)));
             }
@@ -477,6 +487,50 @@ mod tests {
         assert!(display.requested.as_ref().unwrap().1.target.is_none());
         frame(&mut display, &ctx, &source, &mut texture, &view, 0.37);
         assert!(display.requested.as_ref().unwrap().1.target.is_some());
+    }
+    #[test]
+    fn sharp_mode_waits_for_idle_and_only_applies_when_enlarged() {
+        let ctx = egui::Context::default();
+        let source = Arc::new(RgbaImage::from_fn(64, 32, |x, _| {
+            let value = [40, 50, 85, 155, 190, 200][(x.clamp(29, 34) - 29) as usize];
+            image::Rgba([value, value, value, 255])
+        }));
+        let original = source.as_ref().clone();
+        let mut display = DisplayTexture {
+            sampling: SamplingMode::Sharp,
+            ..Default::default()
+        };
+        let mut texture = None;
+        let mut view = viewer_state::ViewportState {
+            zoom: 4.0,
+            auto_fit: false,
+            ..Default::default()
+        };
+        frame(&mut display, &ctx, &source, &mut texture, &view, 0.0);
+        assert!(display.requested.as_ref().unwrap().1.target.is_none());
+        frame(&mut display, &ctx, &source, &mut texture, &view, 0.151);
+        let key = display.requested.as_ref().unwrap().1;
+        assert!(key.sampling == SamplingMode::Sharp && key.target == Some([256, 128]));
+        let start = Instant::now();
+        while !display.ready {
+            frame(&mut display, &ctx, &source, &mut texture, &view, 0.2);
+            assert!(start.elapsed() < Duration::from_secs(5));
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        assert_eq!(texture.as_ref().unwrap().size(), [256, 128]);
+        assert_eq!(*source, original);
+        // 切回高品質必須重新取樣，不得沿用銳利結果。
+        display.set_sampling(SamplingMode::HighQuality);
+        frame(&mut display, &ctx, &source, &mut texture, &view, 0.21);
+        frame(&mut display, &ctx, &source, &mut texture, &view, 0.4);
+        let key = display.requested.as_ref().unwrap().1;
+        assert!(key.sampling == SamplingMode::HighQuality && key.target.is_some());
+        // 100% 顯示原生像素，不銳化。
+        display.set_sampling(SamplingMode::Sharp);
+        view.zoom = 1.0;
+        frame(&mut display, &ctx, &source, &mut texture, &view, 0.5);
+        frame(&mut display, &ctx, &source, &mut texture, &view, 0.7);
+        assert!(display.requested.as_ref().unwrap().1.target.is_none());
     }
     #[test]
     fn quality_dimensions_include_dpi_and_stay_within_gpu_budget() {

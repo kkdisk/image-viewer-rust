@@ -1,3 +1,14 @@
+## 縮放取樣「銳利」模式（2026-12-27，使用者授權）
+
+計畫見 plan.md 同名章節。
+
+- [x] 核心：`display_preview::sharp_preview`（雙三次＋自適應亮度銳化，限制光暈、雜訊與透明邊緣）與 3 項測試、1 項手動量測。
+- [x] 介面：`SamplingMode::Sharp`、選單項目、偏好寫入重讀；沿用 150 毫秒靜止判斷與背景執行緒，新增 1 項測試。
+- [x] 文件：SPEC_HIGH_QUALITY_ZOOM、FEATURE_CHECKLIST、README、CHANGELOG。
+- [x] 驗證：全工作區 275 項通過、11 項預設忽略；Clippy、格式通過。
+- [ ] 原生驗收：於 200%／400% 比較高品質與銳利、透明圖、不同 DPI、雙圖比較（待使用者）。
+- [x] 升版 `0.13.0`，使用者授權提交 main、標籤 `v0.13.0` 並推送。
+
 ## 效能優化與 UI 現代化（第 1–3 批，2026-12-27，使用者授權）
 
 計畫見 plan.md 同名章節。各批均獨立通過 `cargo test --workspace`、`cargo clippy --all-targets -- -D warnings` 與 `cargo fmt --check`。

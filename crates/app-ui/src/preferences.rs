@@ -13,6 +13,8 @@ pub enum SamplingMode {
     Fast,
     #[default]
     HighQuality,
+    /// 雙三次放大後加自適應銳化；僅影響顯示。
+    Sharp,
     Pixel,
 }
 impl SamplingMode {
@@ -20,6 +22,7 @@ impl SamplingMode {
         match self {
             Self::Fast => "快速（雙線性）",
             Self::HighQuality => "高品質（雙三次）",
+            Self::Sharp => "銳利（雙三次＋銳化）",
             Self::Pixel => "像素（最近鄰）",
         }
     }
@@ -447,6 +450,7 @@ mod tests {
         for sampling in [
             SamplingMode::Fast,
             SamplingMode::HighQuality,
+            SamplingMode::Sharp,
             SamplingMode::Pixel,
         ] {
             let settings = Preferences {
