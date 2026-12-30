@@ -96,6 +96,11 @@ impl EditingSession {
         (!self.geometry_preview).then(|| (self.id, self.history.current_layout()))
     }
 
+    /// 已提交內容與開啟時的原圖是否像素位置一一對應（只差色彩）。
+    pub fn keeps_original_layout(&self) -> bool {
+        !self.geometry_preview && self.history.current_layout() == self.history.original_layout()
+    }
+
     pub fn begin_geometry_draft(&mut self) {
         self.geometry_preview = true;
     }

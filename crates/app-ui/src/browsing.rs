@@ -272,6 +272,9 @@ impl ImageViewerApp {
                         ui.label(binding.description);
                         ui.end_row();
                     }
+                    ui.label("按住圖片／\\");
+                    ui.label("暫時顯示原圖，放開恢復");
+                    ui.end_row();
                     ui.label("Esc");
                     ui.label("先關閉對話框，再離開全螢幕");
                     ui.end_row();

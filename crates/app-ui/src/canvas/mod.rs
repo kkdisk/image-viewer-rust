@@ -71,6 +71,10 @@ pub enum ComparisonAction {
 
 /// 畫布渲染狀態容器
 pub struct CanvasState<'a> {
+    /// 單圖模式左下角的標籤（例如按住顯示原圖時）。
+    pub overlay_label: Option<&'a str>,
+    /// 單圖模式暫停平移與雙擊縮放（按住顯示原圖期間）。
+    pub lock_view: bool,
     pub hide_controls: bool,
     pub texture_region: Rect,
     pub left_region: Rect,
@@ -138,10 +142,11 @@ impl CanvasView {
             let (_resp, img_rect) = Self::render_viewport(
                 ui,
                 rect,
-                Id::unique("single_canvas_viewport"),
+                Id::unique(crate::original_peek::SINGLE_CANVAS_ID),
                 right_image,
                 state.viewport,
-                None,
+                state.overlay_label,
+                state.lock_view,
             );
             img_rect
         } else {
@@ -185,6 +190,7 @@ impl CanvasView {
                     left_image,
                     state.viewport,
                     Some(&left_label),
+                    false,
                 );
 
                 // 渲染右側視口
@@ -195,6 +201,7 @@ impl CanvasView {
                     right_image,
                     state.viewport,
                     Some("目前編輯"),
+                    false,
                 );
                 img_rect
             } else {
@@ -206,6 +213,7 @@ impl CanvasView {
                     left_image,
                     state.left_viewport,
                     Some(&left_label),
+                    false,
                 );
 
                 let (_resp, img_rect) = Self::render_viewport(
@@ -215,6 +223,7 @@ impl CanvasView {
                     right_image,
                     state.viewport,
                     Some("目前編輯"),
+                    false,
                 );
                 img_rect
             };
@@ -255,6 +264,7 @@ impl CanvasView {
         image: Option<ViewportImage<'_>>,
         viewport: &mut ViewportState,
         label: Option<&str>,
+        lock_view: bool,
     ) -> (Response, Option<Rect>) {
         let response = ui.interact(rect, id, Sense::click_and_drag());
         ui.ctx()
@@ -322,6 +332,7 @@ impl CanvasView {
 
             // 處理滑鼠拖曳平移
             if response.dragged()
+                && !lock_view
                 && !ui.ctx().data(|data| {
                     data.get_temp::<bool>(Id::unique("crop_active"))
                         .unwrap_or(false)
@@ -359,7 +370,7 @@ impl CanvasView {
             }
 
             // 雙擊切換自適應 / 100%
-            if response.double_clicked() {
+            if response.double_clicked() && !lock_view {
                 if viewport.auto_fit || (viewport.zoom - fit_scale).abs() < 1e-3 {
                     viewport.reset_actual_size();
                 } else {
@@ -628,6 +639,7 @@ mod region_tests {
                         }),
                         &mut view,
                         None,
+                        false,
                     )
                     .1
                     .unwrap();
@@ -699,6 +711,7 @@ mod region_tests {
                             }),
                             &mut view,
                             None,
+                            false,
                         );
                     });
                 },

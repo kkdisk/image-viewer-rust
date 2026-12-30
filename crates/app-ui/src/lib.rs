@@ -15,6 +15,7 @@ pub mod file_actions;
 pub mod histogram_loader;
 pub mod icons;
 pub mod navigation_guard;
+mod original_peek;
 pub mod panels;
 pub mod playlist;
 pub mod preferences;

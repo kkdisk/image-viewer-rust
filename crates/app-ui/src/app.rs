@@ -76,7 +76,8 @@ pub struct ImageViewerApp {
     /// 原始底圖 GPU 紋理（用於原圖比對）
     pub original_texture: Option<TextureHandle>,
     /// 原圖與參考圖各自隔離的背景顯示工作。
-    original_display: crate::display_texture::DisplayTexture,
+    pub(crate) original_display: crate::display_texture::DisplayTexture,
+    pub(crate) original_peek: crate::original_peek::OriginalPeek,
     reference_display: crate::display_texture::DisplayTexture,
     /// 外部參考圖 RGBA 快照
     pub reference_image: Option<Arc<image::RgbaImage>>,
@@ -171,6 +172,7 @@ impl Default for ImageViewerApp {
             left_viewport: ViewportState::new(),
             original_texture: None,
             original_display: Default::default(),
+            original_peek: Default::default(),
             reference_display: Default::default(),
             reference_image: None,
             reference_texture: None,
@@ -934,6 +936,15 @@ impl ImageViewerApp {
         self.session.is_some() && !preview
     }
 
+    /// 對話框開啟或正在輸入文字時，不派送一般快捷鍵。
+    pub(crate) fn shortcuts_blocked(&self, ctx: &egui::Context) -> bool {
+        self.browsing.help
+            || self.show_about_dialog
+            || self.show_password_dialog
+            || (self.duplicate_finder_state.is_open && !self.duplicate_finder_state.viewing_large)
+            || ctx.egui_wants_keyboard_input()
+    }
+
     /// 處理鍵盤快捷鍵
     fn handle_shortcuts(&mut self, ctx: &egui::Context) {
         use crate::browsing::Action;
@@ -979,11 +990,7 @@ impl ImageViewerApp {
             }
             return;
         }
-        if self.show_about_dialog
-            || self.show_password_dialog
-            || (self.duplicate_finder_state.is_open && !self.duplicate_finder_state.viewing_large)
-            || ctx.egui_wants_keyboard_input()
-        {
+        if self.shortcuts_blocked(ctx) {
             return;
         }
         for action in actions {
@@ -1166,7 +1173,9 @@ impl eframe::App for ImageViewerApp {
         }
         self.thumbnail_manager.poll_results(ctx);
         self.grid_thumbnails.poll_results(ctx);
+        self.update_original_peek(ctx);
         self.sync_texture(ctx);
+        self.sync_peek_texture(ctx);
         self.sync_histogram();
         self.sync_style_thumbnails(ctx);
         if self.histogram_pending && self.show_side_panel {
@@ -1492,23 +1501,47 @@ impl eframe::App for ImageViewerApp {
                 let left_is_opaque = left_img_ref.as_ref().is_some_and(|img| {
                     Self::is_image_opaque_cached(&mut self.left_opacity_cache, img)
                 });
+                // 對照圖紋理就緒才切換；尚未就緒時維持目前編輯畫面，不顯示空白。
+                let peek = self
+                    .peek_base()
+                    .filter(|_| self.original_peek.is_showing() && self.original_texture.is_some());
+                let peek_is_opaque = peek.as_ref().is_some_and(|base| {
+                    Self::is_image_opaque_cached(&mut self.left_opacity_cache, &base.image)
+                });
                 let mut canvas_state = CanvasState {
+                    overlay_label: peek.as_ref().map(|base| base.label),
+                    lock_view: self.original_peek.locks_view(),
                     hide_controls: self.browsing.fullscreen,
-                    texture_region: self.active_display.region,
+                    texture_region: if peek.is_some() {
+                        self.original_display.region
+                    } else {
+                        self.active_display.region
+                    },
                     left_region: match self.comparison.source {
                         ComparisonSource::Original => self.original_display.region,
                         ComparisonSource::Reference => self.reference_display.region,
                     },
-                    texture: self.texture.as_ref(),
+                    texture: if peek.is_some() {
+                        self.original_texture.as_ref()
+                    } else {
+                        self.texture.as_ref()
+                    },
                     image_dims: dims,
-                    is_opaque,
+                    is_opaque: if peek.is_some() {
+                        peek_is_opaque
+                    } else {
+                        is_opaque
+                    },
                     viewport: &mut self.viewport,
                     left_texture: left_tex,
                     left_dims,
                     left_is_opaque,
                     left_viewport: &mut self.left_viewport,
                     comparison: &mut self.comparison,
-                    image_data: active_img_ref.as_deref(),
+                    image_data: peek
+                        .as_ref()
+                        .map(|base| base.image.as_ref())
+                        .or(active_img_ref.as_deref()),
                     magnifier_enabled: self.magnifier_enabled && !self.browsing.fullscreen,
                     magnifier_zoom: self.magnifier_zoom,
                 };

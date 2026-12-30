@@ -805,7 +805,7 @@ impl AdjustmentPanel {
             RichText::new(if state.is_computing {
                 "預覽運算中，完成後即可套用"
             } else if is_dirty {
-                "預覽尚未套用；套用後才可儲存"
+                "尚未套用，不能儲存；按住圖片可看原圖"
             } else {
                 "調整滑桿後可預覽效果"
             })

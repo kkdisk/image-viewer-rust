@@ -81,6 +81,11 @@ impl HistoryManager {
         self.current.layout
     }
 
+    /// 開啟時原圖的版面代號。
+    pub fn original_layout(&self) -> u64 {
+        0
+    }
+
     /// 保留影像的配置去重計量，不包含預覽、工作中間值與 GPU。
     pub fn retained_bytes(&self) -> usize {
         let mut seen = std::collections::HashSet::new();
