@@ -71,7 +71,7 @@ impl Default for Preferences {
             maximized: false,
             side_panel: true,
             filmstrip: true,
-            filmstrip_height: 110.0,
+            filmstrip_height: crate::panels::filmstrip::FILMSTRIP_DEFAULT_HEIGHT,
             magnifier_enabled: false,
             magnifier_zoom: 4,
             histogram_mode: 0,
@@ -111,9 +111,12 @@ pub fn load(path: &Path) -> Result<Preferences, String> {
     settings.recent_removed = crate::recent::merge(&settings.recent_removed, &[]);
     retain_live_recent(&mut settings);
     settings.filmstrip_height = if settings.filmstrip_height.is_finite() {
-        settings.filmstrip_height.clamp(110.0, 220.0)
+        settings.filmstrip_height.clamp(
+            crate::panels::filmstrip::FILMSTRIP_MIN_HEIGHT,
+            crate::panels::filmstrip::FILMSTRIP_MAX_HEIGHT,
+        )
     } else {
-        110.0
+        crate::panels::filmstrip::FILMSTRIP_DEFAULT_HEIGHT
     };
     settings.window_size[0] = settings.window_size[0].clamp(800.0, 7680.0);
     settings.window_size[1] = settings.window_size[1].clamp(600.0, 4320.0);
@@ -781,8 +784,9 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("config.json");
         for (json, expected) in [
-            (r#"{"version":1}"#, 110.0),
-            (r#"{"version":2,"filmstrip_height":-100}"#, 110.0),
+            (r#"{"version":1}"#, 96.0),
+            (r#"{"version":2,"filmstrip_height":110}"#, 110.0),
+            (r#"{"version":2,"filmstrip_height":-100}"#, 80.0),
             (r#"{"version":2,"filmstrip_height":9000}"#, 220.0),
         ] {
             std::fs::write(&path, json).unwrap();

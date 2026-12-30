@@ -1,4 +1,6 @@
 //! 曲線圖形與數值編輯；只更新參數，像素仍由共用背景工作產生。
+use crate::theme::ThemeColors;
+use crate::widgets::{segment, segment_colored, segment_width, segmented};
 use core_image::curves::{Curve, CurveInterpolation, CurvePoint, CurveSet, MAX_CURVE_POINTS};
 use egui::{Color32, Pos2, Rect, Stroke, Ui, pos2, vec2};
 
@@ -41,17 +43,16 @@ pub fn show(
     histogram: Option<&core_image::HistogramData>,
 ) -> bool {
     let before_interpolation = curves.interpolation;
-    ui.horizontal(|ui| {
-        ui.selectable_value(
-            &mut curves.interpolation,
-            CurveInterpolation::Smooth,
-            "平滑",
-        );
-        ui.selectable_value(
-            &mut curves.interpolation,
-            CurveInterpolation::Linear,
-            "折線",
-        );
+    let width = segment_width(ui.available_width(), 2);
+    segmented(ui, |ui| {
+        for (mode, label) in [
+            (CurveInterpolation::Smooth, "平滑"),
+            (CurveInterpolation::Linear, "折線"),
+        ] {
+            if segment(ui, curves.interpolation == mode, label, Some(width)).clicked() {
+                curves.interpolation = mode;
+            }
+        }
     });
     let interpolation = curves.interpolation;
     let channel_id = ui.make_persistent_id("curve_channel");
@@ -63,9 +64,20 @@ pub fn show(
         .ctx()
         .data_mut(|d| d.get_temp::<Option<usize>>(selection_id).flatten());
     let before_channel = channel;
-    ui.horizontal(|ui| {
-        for (i, label) in ["RGB", "紅", "綠", "藍"].iter().enumerate() {
-            ui.selectable_value(&mut channel, i, *label);
+    let width = segment_width(ui.available_width(), 4);
+    segmented(ui, |ui| {
+        for (i, (label, color)) in [
+            ("RGB", None),
+            ("紅", Some(ThemeColors::CHANNEL_RED)),
+            ("綠", Some(ThemeColors::CHANNEL_GREEN)),
+            ("藍", Some(ThemeColors::CHANNEL_BLUE)),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            if segment_colored(ui, channel == i, label, Some(width), color).clicked() {
+                channel = i;
+            }
         }
     });
     if before_channel != channel {
@@ -81,10 +93,10 @@ pub fn show(
     let mut points = curve.points().to_vec();
     selected = selected.filter(|i| *i < points.len());
     let color = match channel {
-        1 => Color32::from_rgb(248, 113, 113),
-        2 => Color32::from_rgb(74, 222, 128),
-        3 => Color32::from_rgb(96, 165, 250),
-        _ => Color32::from_rgb(230, 230, 235),
+        1 => ThemeColors::CHANNEL_RED,
+        2 => ThemeColors::CHANNEL_GREEN,
+        3 => ThemeColors::CHANNEL_BLUE,
+        _ => ThemeColors::TEXT_PRIMARY,
     };
     let (bounds, _) =
         ui.allocate_exact_size(vec2(ui.available_width(), 164.0), egui::Sense::hover());
@@ -95,11 +107,11 @@ pub fn show(
     );
     let rect = bounds.shrink(8.0);
     let painter = ui.painter().with_clip_rect(bounds);
-    painter.rect_filled(bounds, 6.0, crate::theme::ThemeColors::BG_CANVAS);
+    painter.rect_filled(bounds, 6.0, ThemeColors::BG_CANVAS);
     painter.rect_stroke(
         bounds,
         6.0,
-        Stroke::new(1.0_f32, crate::theme::ThemeColors::STROKE_SUBTLE),
+        Stroke::new(1.0_f32, ThemeColors::STROKE_SUBTLE),
         egui::StrokeKind::Middle,
     );
     // 繪製淡色亮度直方圖背景與 y=x 對角參考線，協助判斷高光／暗部對映。

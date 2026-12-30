@@ -149,7 +149,7 @@ impl ImageViewerApp {
                 ui.label("不保留來源 EXIF／GPS／ICC；方向已套用於像素。");
                 if self.animated_source {
                     ui.colored_label(
-                        egui::Color32::YELLOW,
+                        crate::theme::ThemeColors::WARNING,
                         "動畫來源僅輸出第一格，其他影格不保留。",
                     );
                 }
@@ -176,7 +176,7 @@ impl ImageViewerApp {
                             ui.color_edit_button_srgb(&mut self.export.options.background);
                         });
                         ui.colored_label(
-                            egui::Color32::YELLOW,
+                            crate::theme::ThemeColors::WARNING,
                             "JPEG 會重新壓縮，可能降低畫質；透明像素將合成至所選背景。",
                         );
                     } else {
@@ -187,7 +187,7 @@ impl ImageViewerApp {
                         ui.label(path.display().to_string());
                         if self.export.exists {
                             ui.colored_label(
-                                egui::Color32::YELLOW,
+                                crate::theme::ThemeColors::WARNING,
                                 "目標已存在；確認後將替換此檔案。",
                             );
                         }
@@ -204,7 +204,7 @@ impl ImageViewerApp {
                     ctx.request_repaint_after(std::time::Duration::from_millis(16));
                 }
                 if let Some(error) = &self.export.error {
-                    ui.colored_label(egui::Color32::LIGHT_RED, error);
+                    ui.colored_label(crate::theme::ThemeColors::ERROR, error);
                 }
             });
         if choose {

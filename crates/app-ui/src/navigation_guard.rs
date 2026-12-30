@@ -231,7 +231,7 @@ impl ImageViewerApp {
                     ui.label("預覽尚未套用：請選「取消」回到編輯，先按「套用」再儲存。");
                 }
                 if let Some(error) = &self.leave_guard.error {
-                    ui.colored_label(egui::Color32::LIGHT_RED, error);
+                    ui.colored_label(crate::theme::ThemeColors::ERROR, error);
                 }
                 ui.add_space(8.0);
                 ui.horizontal(|ui| {

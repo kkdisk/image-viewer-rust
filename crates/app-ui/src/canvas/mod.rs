@@ -164,13 +164,13 @@ impl CanvasView {
 
             // 取得左側標籤名稱
             let left_label = match state.comparison.source {
-                ComparisonSource::Original => "📷 原始圖片 (Original)".to_string(),
+                ComparisonSource::Original => "原始圖片".to_string(),
                 ComparisonSource::Reference => {
                     if let Some(p) = &state.comparison.reference_path {
                         let name = p.file_name().and_then(|n| n.to_str()).unwrap_or("參考圖");
-                        format!("📑 參考圖: {name}")
+                        format!("參考圖：{name}")
                     } else {
-                        "📑 外部參考圖 (未載入)".to_string()
+                        "外部參考圖（未載入）".to_string()
                     }
                 }
             };
@@ -194,7 +194,7 @@ impl CanvasView {
                     Id::unique("right_canvas_viewport"),
                     right_image,
                     state.viewport,
-                    Some("✏️ 目前編輯 (Current Edit)"),
+                    Some("目前編輯"),
                 );
                 img_rect
             } else {
@@ -214,7 +214,7 @@ impl CanvasView {
                     Id::unique("right_canvas_viewport"),
                     right_image,
                     state.viewport,
-                    Some("✏️ 目前編輯 (Current Edit)"),
+                    Some("目前編輯"),
                 );
                 img_rect
             };
@@ -371,7 +371,7 @@ impl CanvasView {
             let card_w = (rect.width() - 48.0).clamp(240.0, 380.0);
             let card_h = 200.0;
             let card_rect = Rect::from_center_size(rect.center(), vec2(card_w, card_h));
-            painter.rect_filled(card_rect, CornerRadius::same(12), ThemeColors::BG_PANEL);
+            painter.rect_filled(card_rect, CornerRadius::same(8), ThemeColors::BG_PANEL);
             // 虛線圓角邊框
             let border_color = Color32::from_white_alpha(38);
             let stroke = Stroke::new(1.2_f32, border_color);
@@ -411,29 +411,22 @@ impl CanvasView {
                     ui.add_space(8.0);
                     ui.label(
                         RichText::new("拖曳圖片、資料夾或壓縮檔至此處")
-                            .size(14.0)
+                            .size(crate::theme::font_size::BODY)
                             .strong()
                             .color(ThemeColors::TEXT_PRIMARY),
                     );
                     ui.add_space(3.0);
                     ui.label(
                         RichText::new("支援 JPEG、PNG、WebP、GIF、TIFF、BMP、HEIC／AVIF、ZIP／7z")
-                            .size(11.0)
+                            .size(crate::theme::font_size::CAPTION)
                             .color(ThemeColors::TEXT_MUTED),
                     );
                     ui.add_space(14.0);
                     ui.horizontal(|ui| {
                         let total_w = 216.0;
                         ui.add_space(((ui.available_width() - total_w) * 0.5).max(0.0));
-                        let open_btn = egui::Button::new(
-                            RichText::new("開啟圖片")
-                                .size(12.5)
-                                .strong()
-                                .color(Color32::WHITE),
-                        )
-                        .fill(ThemeColors::ACCENT)
-                        .corner_radius(CornerRadius::same(6))
-                        .min_size(vec2(102.0, 30.0));
+                        let open_btn = crate::widgets::primary_button(None, "開啟圖片")
+                            .min_size(vec2(102.0, 30.0));
                         if ui.add(open_btn).clicked() {
                             ui.ctx().data_mut(|data| {
                                 data.insert_temp(
@@ -443,15 +436,8 @@ impl CanvasView {
                             });
                         }
                         ui.add_space(8.0);
-                        let folder_btn = egui::Button::new(
-                            RichText::new("開啟資料夾")
-                                .size(12.5)
-                                .color(ThemeColors::TEXT_PRIMARY),
-                        )
-                        .fill(ThemeColors::BG_WIDGET)
-                        .stroke(Stroke::new(1.0_f32, ThemeColors::STROKE_SUBTLE))
-                        .corner_radius(CornerRadius::same(6))
-                        .min_size(vec2(102.0, 30.0));
+                        let folder_btn =
+                            egui::Button::new("開啟資料夾").min_size(vec2(102.0, 30.0));
                         if ui.add(folder_btn).clicked() {
                             ui.ctx().data_mut(|data| {
                                 data.insert_temp(
@@ -467,24 +453,23 @@ impl CanvasView {
 
         // 繪製角落膠囊標籤 (Pill Badge)
         if let Some(txt) = label {
-            let badge_pos = pos2(rect.left() + 12.0, rect.top() + 12.0);
-            let font = FontId::proportional(12.0);
+            let font = FontId::proportional(crate::theme::font_size::SMALL);
             let text_color = ThemeColors::TEXT_PRIMARY;
             let galley = painter.layout_no_wrap(txt.to_string(), font, text_color);
-            let badge_rect = Rect::from_min_size(
-                badge_pos,
-                vec2(galley.size().x + 16.0, galley.size().y + 8.0),
-            );
+            // 置於左下角，避免被頂部置中的比對工具列遮住。
+            let badge_size = vec2(galley.size().x + 16.0, galley.size().y + 8.0);
+            let badge_pos = pos2(rect.left() + 12.0, rect.bottom() - 12.0 - badge_size.y);
+            let badge_rect = Rect::from_min_size(badge_pos, badge_size);
 
             // 半透明暗色膠囊背景
             painter.rect_filled(
                 badge_rect,
-                CornerRadius::same(12),
+                CornerRadius::same(8),
                 Color32::from_black_alpha(190),
             );
             painter.rect_stroke(
                 badge_rect,
-                CornerRadius::same(12),
+                CornerRadius::same(8),
                 Stroke::new(1.0_f32, ThemeColors::BORDER),
                 egui::StrokeKind::Middle,
             );
@@ -512,9 +497,9 @@ impl CanvasView {
             .anchor(egui::Align2::CENTER_TOP, vec2(center_x_offset, top_offset))
             .show(ui.ctx(), |ui| {
                 egui::Frame::NONE
-                    .fill(Color32::from_rgba_unmultiplied(28, 28, 34, 232))
+                    .fill(ThemeColors::BG_ELEVATED.gamma_multiply(0.94))
                     .stroke(Stroke::new(1.0_f32, ThemeColors::STROKE_SUBTLE))
-                    .corner_radius(CornerRadius::same(18))
+                    .corner_radius(CornerRadius::same(8))
                     .shadow(egui::epaint::Shadow {
                         offset: [0, 4],
                         blur: 14,
@@ -525,38 +510,20 @@ impl CanvasView {
                     .show(ui, |ui| {
                         ui.horizontal(|ui| {
                             ui.spacing_mut().item_spacing.x = 6.0;
-                            let is_orig = config.source == ComparisonSource::Original;
-                            if ui
-                                .selectable_label(
-                                    is_orig,
-                                    RichText::new("原圖比對").size(12.0).color(if is_orig {
-                                        ThemeColors::ACCENT_HOVER
-                                    } else {
-                                        ThemeColors::TEXT_SECONDARY
-                                    }),
-                                )
-                                .clicked()
-                                && !is_orig
-                            {
-                                *action =
-                                    Some(ComparisonAction::SetSource(ComparisonSource::Original));
-                            }
                             let is_ref = config.source == ComparisonSource::Reference;
-                            if ui
-                                .selectable_label(
-                                    is_ref,
-                                    RichText::new("外部參考圖").size(12.0).color(if is_ref {
-                                        ThemeColors::ACCENT_HOVER
-                                    } else {
-                                        ThemeColors::TEXT_SECONDARY
-                                    }),
-                                )
-                                .clicked()
-                                && !is_ref
-                            {
-                                *action =
-                                    Some(ComparisonAction::SetSource(ComparisonSource::Reference));
-                            }
+                            crate::widgets::segmented(ui, |ui| {
+                                for (source, label) in [
+                                    (ComparisonSource::Original, "原圖比對"),
+                                    (ComparisonSource::Reference, "外部參考圖"),
+                                ] {
+                                    let selected = config.source == source;
+                                    if crate::widgets::segment(ui, selected, label, None).clicked()
+                                        && !selected
+                                    {
+                                        *action = Some(ComparisonAction::SetSource(source));
+                                    }
+                                }
+                            });
                             if is_ref && ui.small_button("選擇…").clicked() {
                                 *action = Some(ComparisonAction::OpenReferenceFile);
                             }

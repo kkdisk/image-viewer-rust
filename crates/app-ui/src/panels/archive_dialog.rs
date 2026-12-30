@@ -1,8 +1,9 @@
 //! 壓縮檔密碼輸入對話框模組
 //! 當開啟帶有密碼保護之 7z 或 zip 壓縮包時，彈出對話框提示使用者輸入密碼進行解密
 
+use crate::icons::{Icon, icon_toggle_button};
 use crate::theme::ThemeColors;
-use egui::{Color32, CornerRadius, Margin, RichText, Stroke, TextEdit, Window};
+use egui::{Margin, RichText, TextEdit, Window};
 use std::path::Path;
 
 /// 密碼對話框操作動作
@@ -53,30 +54,24 @@ impl<'a> ArchivePasswordDialog<'a> {
             .and_then(|s| s.to_str())
             .unwrap_or("壓縮檔");
 
-        Window::new("🔒 壓縮檔密碼保護")
+        Window::new("壓縮檔密碼保護")
             .open(&mut open_flag)
             .collapsible(false)
             .resizable(false)
             .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
             .fixed_size(egui::vec2(380.0, 200.0))
-            .frame(
-                egui::Frame::window(&ctx.global_style())
-                    .fill(Color32::from_rgb(26, 26, 30))
-                    .stroke(Stroke::new(1.5_f32, ThemeColors::ACCENT))
-                    .corner_radius(CornerRadius::same(8))
-                    .inner_margin(Margin::same(16)),
-            )
+            .frame(egui::Frame::window(&ctx.global_style()).inner_margin(Margin::same(16)))
             .show(ctx, |ui| {
                 ui.vertical(|ui| {
                     ui.label(
                         RichText::new(format!("檔案: {}", filename))
-                            .color(Color32::WHITE)
+                            .color(ThemeColors::TEXT_PRIMARY)
                             .strong(),
                     );
                     ui.label(
                         RichText::new("此壓縮檔已加密，請輸入密碼以解鎖瀏覽圖片：")
-                            .color(Color32::from_rgb(200, 200, 210))
-                            .size(13.0),
+                            .color(ThemeColors::TEXT_SECONDARY)
+                            .size(crate::theme::font_size::BODY),
                     );
 
                     ui.add_space(10.0);
@@ -87,7 +82,7 @@ impl<'a> ArchivePasswordDialog<'a> {
                         let text_edit = TextEdit::singleline(self.password_input)
                             .password(is_mask)
                             .hint_text("請輸入解鎖密碼...")
-                            .desired_width(ui.available_width() - 32.0);
+                            .desired_width(ui.available_width() - 36.0);
 
                         let res = ui.add(text_edit);
 
@@ -108,14 +103,11 @@ impl<'a> ArchivePasswordDialog<'a> {
 
                         // 快速切換顯示/隱藏眼睛按鈕
                         let eye_icon = if *self.show_password_char {
-                            "👁"
+                            Icon::Eye
                         } else {
-                            "🔒"
+                            Icon::EyeOff
                         };
-                        if ui
-                            .small_button(eye_icon)
-                            .on_hover_text("切換顯示/隱藏密碼")
-                            .clicked()
+                        if icon_toggle_button(ui, eye_icon, false, "切換顯示/隱藏密碼").clicked()
                         {
                             *self.show_password_char = !*self.show_password_char;
                         }
@@ -129,15 +121,10 @@ impl<'a> ArchivePasswordDialog<'a> {
 
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             let len = self.password_input.chars().count();
-                            let color = if len > 0 {
-                                ThemeColors::ACCENT_HOVER
-                            } else {
-                                Color32::from_rgb(140, 140, 150)
-                            };
                             ui.label(
                                 RichText::new(format!("長度: {} 字元", len))
-                                    .size(11.0)
-                                    .color(color),
+                                    .size(crate::theme::font_size::CAPTION)
+                                    .color(ThemeColors::TEXT_MUTED),
                             );
                         });
                     });
@@ -147,7 +134,7 @@ impl<'a> ArchivePasswordDialog<'a> {
                         ui.add_space(6.0);
                         ui.label(
                             RichText::new(format!("● {}", err))
-                                .color(Color32::from_rgb(255, 95, 95))
+                                .color(ThemeColors::ERROR)
                                 .strong(),
                         );
                     }
@@ -161,21 +148,10 @@ impl<'a> ArchivePasswordDialog<'a> {
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             let confirm_btn = ui.add_sized(
                                 [90.0, 28.0],
-                                egui::Button::new(
-                                    RichText::new("解鎖確認").color(Color32::WHITE).strong(),
-                                )
-                                .fill(ThemeColors::ACCENT)
-                                .corner_radius(CornerRadius::same(4)),
+                                crate::widgets::primary_button(None, "解鎖確認"),
                             );
 
-                            let cancel_btn = ui.add_sized(
-                                [70.0, 28.0],
-                                egui::Button::new(
-                                    RichText::new("取消").color(Color32::from_rgb(200, 200, 200)),
-                                )
-                                .fill(Color32::from_rgb(50, 50, 58))
-                                .corner_radius(CornerRadius::same(4)),
-                            );
+                            let cancel_btn = ui.add_sized([70.0, 28.0], egui::Button::new("取消"));
 
                             if confirm_btn.clicked() {
                                 action =

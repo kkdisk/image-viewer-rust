@@ -85,18 +85,18 @@ impl MagnifierWidget {
         painter.rect_stroke(
             window_rect,
             CornerRadius::same(8),
-            Stroke::new(1.0_f32, ThemeColors::BORDER_FOCUS),
+            Stroke::new(1.0_f32, ThemeColors::BORDER_HOVER),
             egui::StrokeKind::Middle,
         );
 
         // 2. 視窗頂部標題列
         let title_pos = pos2(window_rect.min.x + 10.0, window_rect.min.y + 7.0);
-        let title_text = format!("🔍 放大鏡 {}x  ({}, {})", zoom, px, py);
+        let title_text = format!("放大鏡 {}x  ({}, {})", zoom, px, py);
         painter.text(
             title_pos,
             egui::Align2::LEFT_TOP,
             title_text,
-            FontId::proportional(11.0),
+            FontId::proportional(crate::theme::font_size::CAPTION),
             ThemeColors::TEXT_PRIMARY,
         );
 
@@ -111,11 +111,7 @@ impl MagnifierWidget {
         let cell_size = grid_area_size / grid_count as f32;
 
         let grid_rect = Rect::from_min_size(grid_min, vec2(grid_area_size, grid_area_size));
-        painter.rect_filled(
-            grid_rect,
-            CornerRadius::same(2),
-            Color32::from_rgb(18, 18, 22),
-        );
+        painter.rect_filled(grid_rect, CornerRadius::same(2), ThemeColors::BG_CANVAS);
 
         for dy in -radius..=radius {
             for dx in -radius..=radius {
@@ -132,7 +128,7 @@ impl MagnifierWidget {
                     Color32::from_rgba_unmultiplied(pixel[0], pixel[1], pixel[2], pixel[3])
                 } else {
                     // 超出影像邊界時以深灰網格表示
-                    Color32::from_rgb(26, 26, 32)
+                    ThemeColors::BG_WIDGET
                 };
 
                 painter.rect_filled(cell_rect, 0.0, color);
@@ -199,10 +195,10 @@ impl MagnifierWidget {
             vec2(22.0, 22.0),
         );
         let swatch_color = Color32::from_rgba_unmultiplied(r, g, b, a);
-        painter.rect_filled(swatch_rect, CornerRadius::same(3), swatch_color);
+        painter.rect_filled(swatch_rect, CornerRadius::same(4), swatch_color);
         painter.rect_stroke(
             swatch_rect,
-            CornerRadius::same(3),
+            CornerRadius::same(4),
             Stroke::new(1.0_f32, Color32::from_white_alpha(100)),
             egui::StrokeKind::Middle,
         );
@@ -214,7 +210,7 @@ impl MagnifierWidget {
             hex_pos,
             egui::Align2::LEFT_TOP,
             hex_text,
-            FontId::monospace(11.0),
+            FontId::monospace(crate::theme::font_size::CAPTION),
             ThemeColors::TEXT_PRIMARY,
         );
 
@@ -228,7 +224,7 @@ impl MagnifierWidget {
             rgba_pos,
             egui::Align2::LEFT_TOP,
             rgba_text,
-            FontId::proportional(10.0),
+            FontId::proportional(crate::theme::font_size::CAPTION),
             ThemeColors::TEXT_MUTED,
         );
     }

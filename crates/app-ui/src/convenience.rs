@@ -1,5 +1,8 @@
 //! 看圖便利操作；磁碟與像素工作只在背景執行。
 use crate::app::ImageViewerApp;
+use crate::widgets::{
+    info_row, section_divider, section_text, section_title, segment, segment_width, segmented,
+};
 use std::{
     path::Path,
     sync::{Arc, mpsc},
@@ -172,19 +175,16 @@ impl ImageViewerApp {
             )
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
-                    egui::Frame::NONE
-                        .fill(crate::theme::ThemeColors::BG_APP)
-                        .corner_radius(egui::CornerRadius::same(6))
-                        .stroke(egui::Stroke::new(
-                            1.0_f32,
-                            crate::theme::ThemeColors::STROKE_SUBTLE,
-                        ))
-                        .inner_margin(egui::Margin::symmetric(3, 2))
-                        .show(ui, |ui| {
-                            ui.spacing_mut().item_spacing.x = 2.0;
-                            ui.selectable_value(&mut self.convenience.info_tab, false, "調整");
-                            ui.selectable_value(&mut self.convenience.info_tab, true, "資訊");
-                        });
+                    // 右側保留收合按鈕（26pt）與間距。
+                    let width = segment_width(ui.available_width() - 34.0, 2);
+                    segmented(ui, |ui| {
+                        for (is_info, label) in [(false, "調整"), (true, "資訊")] {
+                            let selected = self.convenience.info_tab == is_info;
+                            if segment(ui, selected, label, Some(width)).clicked() {
+                                self.convenience.info_tab = is_info;
+                            }
+                        }
+                    });
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if crate::icons::icon_toggle_button(
                             ui,
@@ -198,7 +198,7 @@ impl ImageViewerApp {
                         }
                     });
                 });
-                ui.separator();
+                section_divider(ui);
                 if self.convenience.info_tab {
                     if ui.button("另開資訊浮窗").clicked() {
                         self.convenience.info_open = true;
@@ -253,76 +253,35 @@ impl ImageViewerApp {
         let photo = &self.convenience.info.photo;
         let info = &self.convenience.info;
         let dimensions = session.active_image().dimensions();
-        let card = || {
-            egui::Frame::NONE
-                .fill(crate::theme::ThemeColors::BG_CARD)
-                .corner_radius(egui::CornerRadius::same(8))
-                .stroke(egui::Stroke::new(
-                    1.0_f32,
-                    crate::theme::ThemeColors::STROKE_SUBTLE,
-                ))
-                .inner_margin(egui::Margin::same(10))
-        };
-        let row = |ui: &mut egui::Ui, label: &str, value: &str| {
-            ui.label(
-                egui::RichText::new(label)
-                    .size(12.0)
-                    .color(crate::theme::ThemeColors::TEXT_SECONDARY),
-            );
-            ui.label(
-                egui::RichText::new(value)
-                    .size(12.0)
-                    .color(crate::theme::ThemeColors::TEXT_PRIMARY),
-            );
-            ui.end_row();
-        };
-
-        card().show(ui, |ui| {
-            ui.label(
-                egui::RichText::new("圖片資訊")
-                    .strong()
-                    .color(crate::theme::ThemeColors::TEXT_PRIMARY),
-            );
-            ui.add_space(4.0);
-            egui::Grid::new("image_info_summary")
-                .num_columns(2)
-                .spacing([10.0, 5.0])
-                .show(ui, |ui| {
-                    row(
-                        ui,
-                        photo.datetime_source.unwrap_or("拍攝時間"),
-                        photo
-                            .captured_at
-                            .as_deref()
-                            .unwrap_or("未記錄有效 EXIF 日期時間"),
-                    );
-                    if let Some(camera) = photo.camera_label() {
-                        row(ui, "拍攝相機", &camera);
-                    }
-                    row(
-                        ui,
-                        "尺寸",
-                        &format!("{} × {} px", dimensions.0, dimensions.1),
-                    );
-                    row(ui, "格式", &info.format);
-                    if let Some(color) = &info.color {
-                        row(ui, "色彩", color);
-                    }
-                    let size_str = info.bytes.map_or_else(
-                        || "未知".into(),
-                        |n| format!("{:.2} MiB", n as f64 / 1048576.0),
-                    );
-                    row(ui, "檔案大小", &size_str);
-                });
-        });
-        ui.add_space(6.0);
-        card().show(ui, |ui| {
-            ui.label(
-                egui::RichText::new("來源路徑")
-                    .strong()
-                    .color(crate::theme::ThemeColors::TEXT_PRIMARY),
-            );
-            ui.add_space(2.0);
+        section_title(ui, "圖片資訊");
+        info_row(
+            ui,
+            photo.datetime_source.unwrap_or("拍攝時間"),
+            photo
+                .captured_at
+                .as_deref()
+                .unwrap_or("未記錄有效 EXIF 日期時間"),
+        );
+        if let Some(camera) = photo.camera_label() {
+            info_row(ui, "拍攝相機", &camera);
+        }
+        info_row(
+            ui,
+            "尺寸",
+            &format!("{} × {} px", dimensions.0, dimensions.1),
+        );
+        info_row(ui, "格式", &info.format);
+        if let Some(color) = &info.color {
+            info_row(ui, "色彩", color);
+        }
+        let size_str = info.bytes.map_or_else(
+            || "未知".into(),
+            |n| format!("{:.2} MiB", n as f64 / 1048576.0),
+        );
+        info_row(ui, "檔案大小", &size_str);
+        section_divider(ui);
+        {
+            section_title(ui, "來源路徑");
             let path = self.display_source_path();
             let path = path.as_deref().unwrap_or("未命名");
             ui.add(egui::Label::new(path).truncate())
@@ -340,15 +299,10 @@ impl ImageViewerApp {
             {
                 self.copy_source_path(ui.ctx());
             }
-        });
-        ui.add_space(6.0);
-        card().show(ui, |ui| {
-            egui::CollapsingHeader::new(
-                egui::RichText::new("進階資訊")
-                    .strong()
-                    .color(crate::theme::ThemeColors::TEXT_PRIMARY),
-            )
-            .show(ui, |ui| {
+        }
+        section_divider(ui);
+        {
+            egui::CollapsingHeader::new(section_text("進階資訊")).show_unindented(ui, |ui| {
                 ui.label(format!(
                     "EXIF 時區：{}",
                     photo
@@ -378,11 +332,14 @@ impl ImageViewerApp {
                 }
             });
             if let Some(history) = self.history_details() {
-                egui::CollapsingHeader::new("編輯歷史與記憶體").show(ui, |ui| {
-                    ui.label(history);
-                });
+                egui::CollapsingHeader::new(section_text("編輯歷史與記憶體")).show_unindented(
+                    ui,
+                    |ui| {
+                        ui.label(history);
+                    },
+                );
             }
-        });
+        }
     }
 }
 

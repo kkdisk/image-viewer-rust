@@ -1,5 +1,6 @@
 //! eframe::App 主桌面應用邏輯
 
+use crate::theme::ThemeColors;
 use core_image::AdjustmentParams;
 use egui::{CentralPanel, Key, TextureHandle};
 use std::path::PathBuf;
@@ -155,7 +156,7 @@ impl Default for ImageViewerApp {
             viewport: ViewportState::new(),
             show_side_panel: true,
             show_filmstrip: true,
-            filmstrip_height: 110.0,
+            filmstrip_height: crate::panels::filmstrip::FILMSTRIP_DEFAULT_HEIGHT,
             show_about_dialog: false,
             duplicate_finder_state: DuplicateFinderState::default(),
             texture: None,
@@ -498,7 +499,8 @@ impl ImageViewerApp {
         self.reference_image = None;
         self.comparison.reference_path = None;
         self.document_io.cancel_reference();
-        self.status_notification = Some(("圖片已載入".into(), std::time::Instant::now()));
+        // 圖片出現即代表載入成功，不另發通知。
+        self.status_notification = None;
     }
 
     /// 新開檔、導覽或取消時讓所有舊背景結果失效
@@ -1341,17 +1343,7 @@ impl eframe::App for ImageViewerApp {
                 .current_index()
                 .map(|idx| (idx, self.playlist.len()));
 
-            let status_msg = if self.is_loading_image() {
-                Some("正在背景載入圖片…")
-            } else if let Some((msg, ts)) = &self.status_notification {
-                if ts.elapsed().as_secs() < 8 {
-                    Some(msg.as_str())
-                } else {
-                    None
-                }
-            } else {
-                None
-            };
+            let status_msg = self.is_loading_image().then_some("正在背景載入圖片…");
 
             let zoom_action = StatusBar::show(
                 ui,
@@ -1361,11 +1353,7 @@ impl eframe::App for ImageViewerApp {
                     dimensions,
                     zoom: self.viewport.zoom,
                     document: self.document_status(),
-                    playlist_info: if self.show_filmstrip {
-                        None
-                    } else {
-                        playlist_info
-                    },
+                    playlist_info,
                     notification: status_msg,
                     history_details: history_details.as_deref(),
                 },
@@ -1462,6 +1450,7 @@ impl eframe::App for ImageViewerApp {
             .show(ui, |ui| {
                 if self.photo_browser.grid_open && !self.browsing.fullscreen {
                     self.show_photo_grid(ui);
+                    self.show_toast(ui);
                     return;
                 }
                 let dims = self.session.as_ref().map(|s| {
@@ -1542,56 +1531,7 @@ impl eframe::App for ImageViewerApp {
                     }
                 }
 
-                // 畫布右下角非侵入式浮動通知膠囊（不阻擋指標、不影響畫布高度）
-                if !self.browsing.fullscreen
-                    && let Some((msg, ts)) = &self.status_notification
-                    && ts.elapsed().as_secs_f32() < 3.5
-                {
-                    let elapsed = ts.elapsed().as_secs_f32();
-                    let alpha = if elapsed > 2.8 {
-                        ((3.5 - elapsed) / 0.7).clamp(0.0, 1.0)
-                    } else {
-                        1.0
-                    };
-                    let toast_pos = ui.max_rect().right_bottom() - egui::vec2(14.0, 14.0);
-                    let content_rb = ctx.content_rect().right_bottom();
-                    egui::Area::new(egui::Id::unique("canvas_toast"))
-                        .order(egui::Order::Foreground)
-                        .interactable(false)
-                        .anchor(egui::Align2::RIGHT_BOTTOM, toast_pos - content_rb)
-                        .show(ctx, |ui| {
-                            egui::Frame::NONE
-                                .fill(egui::Color32::from_rgba_unmultiplied(
-                                    30,
-                                    30,
-                                    38,
-                                    (228.0 * alpha) as u8,
-                                ))
-                                .stroke(egui::Stroke::new(
-                                    1.0_f32,
-                                    egui::Color32::from_white_alpha((24.0 * alpha) as u8),
-                                ))
-                                .corner_radius(egui::CornerRadius::same(14))
-                                .inner_margin(egui::Margin::symmetric(12, 5))
-                                .show(ui, |ui| {
-                                    ui.label(egui::RichText::new(msg.as_str()).size(12.0).color(
-                                        egui::Color32::from_rgba_unmultiplied(
-                                            238,
-                                            240,
-                                            248,
-                                            (255.0 * alpha) as u8,
-                                        ),
-                                    ));
-                                });
-                        });
-                    if elapsed > 2.8 {
-                        ctx.request_repaint_after(std::time::Duration::from_millis(32));
-                    } else {
-                        ctx.request_repaint_after(std::time::Duration::from_secs_f32(
-                            (2.8 - elapsed).max(0.05),
-                        ));
-                    }
-                }
+                self.show_toast(ui);
 
                 match comparison_action {
                     Some(ComparisonAction::ToggleSync) => {
@@ -1664,20 +1604,13 @@ impl eframe::App for ImageViewerApp {
 
             let progress_opt = self.archive_loader.current_progress();
 
-            egui::Window::new("📦 正在安全解壓縮")
+            egui::Window::new("正在安全解壓縮")
                 .collapsible(false)
                 .resizable(false)
                 .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
                 .fixed_size(egui::vec2(380.0, 136.0))
                 .frame(
-                    egui::Frame::window(&ctx.global_style())
-                        .fill(egui::Color32::from_rgb(26, 26, 32))
-                        .stroke(egui::Stroke::new(
-                            1.5_f32,
-                            crate::theme::ThemeColors::ACCENT,
-                        ))
-                        .corner_radius(egui::CornerRadius::same(8))
-                        .inner_margin(egui::Margin::same(16)),
+                    egui::Frame::window(&ctx.global_style()).inner_margin(egui::Margin::same(16)),
                 )
                 .show(ctx, |ui| {
                     ui.vertical_centered(|ui| {
@@ -1686,7 +1619,7 @@ impl eframe::App for ImageViewerApp {
                             ui.add_space(8.0);
                             ui.label(
                                 egui::RichText::new(format!("正在解壓 '{}'...", loading_name))
-                                    .color(egui::Color32::WHITE)
+                                    .color(ThemeColors::TEXT_PRIMARY)
                                     .strong(),
                             );
                         });
@@ -1728,8 +1661,8 @@ impl eframe::App for ImageViewerApp {
                                 };
                                 ui.label(
                                     egui::RichText::new(format!("檔案: {}", entry_display))
-                                        .color(egui::Color32::LIGHT_GRAY)
-                                        .size(11.5),
+                                        .color(ThemeColors::TEXT_SECONDARY)
+                                        .size(crate::theme::font_size::SMALL),
                                 );
                             }
                         } else {
@@ -1743,8 +1676,8 @@ impl eframe::App for ImageViewerApp {
                         ui.add_space(8.0);
                         ui.label(
                             egui::RichText::new("已移至背景非同步執行，UI 保持流暢絕不凍結")
-                                .color(crate::theme::ThemeColors::TEXT_MUTED)
-                                .size(11.5),
+                                .color(ThemeColors::TEXT_MUTED)
+                                .size(crate::theme::font_size::SMALL),
                         );
                     });
                 });

@@ -11,7 +11,8 @@ use std::{
     time::{Duration, Instant, SystemTime},
 };
 /// 膠卷列縮圖長邊；卡片小，維持低記憶體成本。
-pub const THUMBNAIL_SIZE: u32 = 80;
+/// 縮圖列的解碼長邊；預設列高在 200% 顯示縮放下仍清晰。
+pub const THUMBNAIL_SIZE: u32 = 160;
 pub const DEFAULT_THUMBNAIL_BUDGET: usize = 16 * 1024 * 1024;
 /// 總覽縮圖長邊層級；以少數層級避免視窗拖曳時頻繁重建。
 const GRID_EDGE_TIERS: [u32; 5] = [256, 384, 512, 768, 1024];

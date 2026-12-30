@@ -20,33 +20,37 @@
 
 視覺元件統一於 `crates/app-ui/src/theme.rs` 定義，尺寸單位均為 **egui 邏輯點（logical points）**。
 
-### 2.1 色彩與材質系統（Palette & Materials）
+### 2.1 色彩系統（2026-12-30 起：暗房琥珀主題）
 
-| Token 名稱 | 數值（RGBA / 十六進位） | 說明與邊界規範 |
+| Token 名稱 | 數值 | 用途 |
 | :--- | :--- | :--- |
-| `BG_CANVAS` | `RGB(18, 18, 18)` | 主畫布底色（Windows 10/11 預設實色安全底色） |
-| `SURFACE_CARD` | `RGBA(30, 30, 30, 225)` | 浮動膠囊、側邊卡片背景（深色半透明，不含即時模糊） |
-| `SURFACE_CARD_HOVER` | `RGBA(45, 45, 45, 240)` | 卡片、按鈕懸停（Hover）加亮狀態 |
-| `SURFACE_CARD_ACTIVE`| `RGBA(24, 24, 24, 250)` | 卡片按鈕按下（Pressed）反饋狀態 |
-| `STROKE_SUBTLE` | `RGBA(255, 255, 255, 22)` | 容器外框（1.0 邏輯點），提供玻璃高光邊緣 |
-| `STROKE_FOCUS` | `RGBA(0, 120, 215, 220)` | 鍵盤焦點或選取時的外框 Accent 高亮 |
-| `TEXT_PRIMARY` | `RGBA(245, 245, 245, 255)`| 主要文字、主數據（對比度符合 WCAG AA 4.5:1） |
-| `TEXT_SECONDARY` | `RGBA(170, 170, 170, 255)`| 輔助說明、EXIF 屬性名稱 |
-| `TEXT_TERTIARY` | `RGBA(115, 115, 115, 255)`| 快捷鍵提示、停用文字 |
-| `ACCENT_FLUENT` | `HEX #0078D4`（或 `#60CDFF`）| Windows 11 Fluent 亮藍色，用於重點開關與進度 |
+| `BG_CANVAS` | `RGB(9, 9, 11)` | 主畫布與圖表底色 |
+| `BG_APP`／`BG_PANEL` | `RGB(13, 13, 16)`／`RGB(17, 17, 21)` | 工具列與縮圖列／側欄與對話框 |
+| `BG_ELEVATED` | `RGB(24, 24, 31)` | 選單、浮窗與浮動通知 |
+| `BG_WIDGET`／`_HOVER`／`_ACTIVE` | `RGB(25, 25, 32)`／`(35, 35, 45)`／`(46, 46, 58)` | 按鈕與輸入元件三態 |
+| `BG_SEGMENT`／`BG_SEGMENT_ON` | `RGB(27, 27, 34)`／`(52, 52, 66)` | 分段控制外框／選取，亦用於圖示開關 |
+| `BORDER`／`BORDER_CONTROL`／`BORDER_HOVER` | `RGB(34, 34, 42)`／`(46, 46, 57)`／`(82, 82, 100)` | 分隔細線／控制項外框／懸停外框 |
+| `TEXT_PRIMARY`／`_SECONDARY`／`_MUTED` | `RGB(237, 237, 239)`／`(173, 173, 183)`／`(142, 142, 152)` | 三級文字，於所有表面皆達 WCAG AA 4.5:1 |
+| `ACCENT`／`ACCENT_HOVER`／`ACCENT_SOFT` | `#E5A93B`／`#F0BA54`／`RGB(64, 50, 28)` | 主要動作與選取圖片／強調文字／選取項目底色 |
+| `WARNING`／`ERROR`／`DANGER` | `RGB(255, 128, 82)`／`(248, 113, 113)`／`(200, 40, 40)` | 警示／錯誤文字／刪除按鈕底色 |
+
+- 重音色只用於主要動作、選取的圖片或項目與數值填色；分頁與開關一律使用中性灰。
+- egui 按鈕讀取 `weak_bg_fill`、勾選框讀取 `bg_fill`，兩者必須同時設定。
 
 > [!IMPORTANT]
 > **材質邊界澄清**：浮動卡片採用深色半透明（Alpha 混色），**不承諾**對其背後的相片像素進行即時高斯模糊（Acrylic）。即時模糊需額外的 WGPU 平行模糊管線與多重取樣，本規格初期不引入此額外算力開銷。
 
 ### 2.2 幾何尺寸、圓角與陰影
-- **膠囊與卡片圓角**：`CornerRadius::same(8)`（egui 0.37 契約）。
-- **微型控制項（小按鈕、文字框）**：`CornerRadius::same(6)`。
+- **浮窗、選單與浮動列**：`CornerRadius::same(8)`；**控制項與卡片**：`6`；**分段項目與縮圖**：`4`；細條圖形可用 `2`。
 - **陰影系統（配合 epaint 0.37 契約）**：
   - 浮動彈窗與選單：`Shadow { offset: [0, 6], blur: 18, spread: 0, color: Color32::from_black_alpha(120) }`。
   - 雙圖比對懸浮膠囊：`Shadow { offset: [0, 4], blur: 14, spread: 0, color: Color32::from_black_alpha(120) }`。
 
 ### 2.3 圖示與字型排版
-- **圖示系統**：實作純 Rust 向量圖示模組 `crates/app-ui/src/icons.rs`，統一 `1.4` 邏輯點線寬繪製，零外部圖示字型檔依賴且高 DPI 銳利顯示。
+- **字級**：`font_size` 四級——說明 11、次要 12、內文 13、標題 20；不使用中文粗體字型檔，以字級與明度區分層次。
+- **字型**：英數字優先 Segoe UI，中文使用微軟正黑體；數值使用 egui 內建等寬字型。
+- **圖示系統**：`crates/app-ui/src/icons.rs` 純 Rust 向量圖示，統一 `1.4` 邏輯點線寬；介面文字不使用 emoji。
+- **共用元件**：`crates/app-ui/src/widgets.rs` 提供分段控制、圖示／主要／危險按鈕、兩行式滑桿、細線分區與資訊列。
 - **無障礙回退**：所有圖示按鈕均具備完整繁體中文工具提示（Tooltip）與快捷鍵說明。
 
 ---

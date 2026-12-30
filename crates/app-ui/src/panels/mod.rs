@@ -86,18 +86,13 @@ impl MenuBar {
             .show(ui, |ui| {
                 // 自訂頂部選單列專屬樣式：高對比清晰文字、平時透明底、平滑懸停底色
                 let menu_style = ui.style_mut();
-                menu_style.visuals.widgets.inactive.bg_fill = Color32::TRANSPARENT;
+                menu_style.visuals.widgets.inactive.weak_bg_fill = Color32::TRANSPARENT;
                 menu_style.visuals.widgets.inactive.bg_stroke = Stroke::NONE;
                 menu_style.visuals.widgets.inactive.fg_stroke =
-                    Stroke::new(1.0_f32, Color32::from_rgb(235, 235, 242));
-                menu_style.visuals.widgets.hovered.bg_fill = ThemeColors::BG_WIDGET_HOVER;
+                    Stroke::new(1.0_f32, ThemeColors::TEXT_PRIMARY);
                 menu_style.visuals.widgets.hovered.bg_stroke = Stroke::NONE;
                 menu_style.visuals.widgets.hovered.fg_stroke = Stroke::new(1.0_f32, Color32::WHITE);
-                menu_style.visuals.widgets.open.bg_fill = ThemeColors::ACCENT_SOFT;
-                menu_style.visuals.widgets.open.bg_stroke =
-                    Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(59, 130, 246, 110));
-                menu_style.visuals.widgets.open.fg_stroke =
-                    Stroke::new(1.0_f32, ThemeColors::ACCENT_HOVER);
+                menu_style.visuals.widgets.open.bg_stroke = Stroke::NONE;
                 menu_style.spacing.button_padding = egui::vec2(8.0, 4.0);
 
                 use crate::icons::{Icon, icon_toggle_button, menu_item};
@@ -514,7 +509,7 @@ impl AboutDialog {
             return;
         }
 
-        egui::Window::new("ℹ 關於 Rust Image Viewer")
+        egui::Window::new("關於 Rust Image Viewer")
             .collapsible(false)
             .resizable(false)
             .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
@@ -528,11 +523,18 @@ impl AboutDialog {
             )
             .show(ctx, |ui| {
                 ui.vertical_centered(|ui| {
-                    ui.label(RichText::new("🖼").size(48.0));
+                    let (icon_rect, _) =
+                        ui.allocate_exact_size(egui::vec2(48.0, 48.0), egui::Sense::hover());
+                    crate::icons::paint(
+                        ui.painter(),
+                        icon_rect,
+                        crate::icons::Icon::Image,
+                        ThemeColors::ACCENT,
+                    );
                     ui.add_space(4.0);
                     ui.label(
                         RichText::new("Rust Image Viewer")
-                            .size(20.0)
+                            .size(crate::theme::font_size::TITLE)
                             .strong()
                             .color(ThemeColors::TEXT_PRIMARY),
                     );
@@ -542,8 +544,8 @@ impl AboutDialog {
                             env!("CARGO_PKG_VERSION"),
                             " (Rust 2024 Edition)"
                         ))
-                        .size(12.0)
-                        .color(ThemeColors::ACCENT),
+                        .size(crate::theme::font_size::SMALL)
+                        .color(ThemeColors::TEXT_SECONDARY),
                     );
                 });
 
@@ -553,46 +555,40 @@ impl AboutDialog {
 
                 ui.label(
                     RichText::new("高效能純 Rust 桌面圖片瀏覽、編輯與查重工具：")
-                        .size(13.0)
+                        .size(crate::theme::font_size::BODY)
                         .strong()
                         .color(ThemeColors::TEXT_PRIMARY),
                 );
                 ui.add_space(6.0);
 
                 ui.label(
-                    RichText::new(
-                        "• ⚡ 硬體加速：OpenGL (Glow) 與 egui 流暢 60+ FPS 縮放與平移畫布",
-                    )
-                    .size(12.0)
-                    .color(ThemeColors::TEXT_SECONDARY),
-                );
-                ui.label(
-                    RichText::new("• ⚙ 平行運算：Rayon 多執行緒微調（白平衡、曝光、對比、飽和度）")
-                        .size(12.0)
+                    RichText::new("• 硬體加速：OpenGL (Glow) 與 egui 流暢 60+ FPS 縮放與平移畫布")
+                        .size(crate::theme::font_size::SMALL)
                         .color(ThemeColors::TEXT_SECONDARY),
                 );
                 ui.label(
-                    RichText::new(
-                        "• 🛡️ 安全防護：同目錄原子覆寫、EXIF 旋轉自動校正與 64M 像素保護",
-                    )
-                    .size(12.0)
-                    .color(ThemeColors::TEXT_SECONDARY),
-                );
-                ui.label(
-                    RichText::new("• 🔀 非破壞式：多步 In-Memory 復原/重做與雙圖分割同步比對視圖")
-                        .size(12.0)
+                    RichText::new("• 平行運算：Rayon 多執行緒微調（白平衡、曝光、對比、飽和度）")
+                        .size(crate::theme::font_size::SMALL)
                         .color(ThemeColors::TEXT_SECONDARY),
                 );
                 ui.label(
-                    RichText::new(
-                        "• 👥 重複查重：多執行緒 pHash/DCT 感知雜湊與 Union-Find 自動分群",
-                    )
-                    .size(12.0)
-                    .color(ThemeColors::TEXT_SECONDARY),
+                    RichText::new("• 安全防護：同目錄原子覆寫、EXIF 旋轉自動校正與 64M 像素保護")
+                        .size(crate::theme::font_size::SMALL)
+                        .color(ThemeColors::TEXT_SECONDARY),
                 );
                 ui.label(
-                    RichText::new("• 🔍 局部探針：游標局部放大鏡 (M 鍵)、RGB/Luma 即時直方圖分析")
-                        .size(12.0)
+                    RichText::new("• 非破壞式：多步 In-Memory 復原/重做與雙圖分割同步比對視圖")
+                        .size(crate::theme::font_size::SMALL)
+                        .color(ThemeColors::TEXT_SECONDARY),
+                );
+                ui.label(
+                    RichText::new("• 重複查重：多執行緒 pHash/DCT 感知雜湊與 Union-Find 自動分群")
+                        .size(crate::theme::font_size::SMALL)
+                        .color(ThemeColors::TEXT_SECONDARY),
+                );
+                ui.label(
+                    RichText::new("• 局部探針：游標局部放大鏡 (M 鍵)、RGB/Luma 即時直方圖分析")
+                        .size(crate::theme::font_size::SMALL)
                         .color(ThemeColors::TEXT_SECONDARY),
                 );
 
@@ -601,14 +597,8 @@ impl AboutDialog {
                 ui.add_space(10.0);
 
                 ui.vertical_centered(|ui| {
-                    let close_btn = egui::Button::new(
-                        RichText::new("確定 (Close)")
-                            .size(13.0)
-                            .strong()
-                            .color(Color32::WHITE),
-                    )
-                    .fill(ThemeColors::ACCENT)
-                    .min_size(egui::vec2(100.0, 28.0));
+                    let close_btn = crate::widgets::primary_button(None, "確定")
+                        .min_size(egui::vec2(100.0, 28.0));
 
                     if ui.add(close_btn).clicked() || ui.input(|i| i.key_pressed(egui::Key::Escape))
                     {
@@ -624,6 +614,9 @@ pub mod filter_panel;
 pub mod status_bar;
 pub use status_bar::{DocumentStatus, StatusBar, StatusBarState, ZoomAction};
 
+use crate::widgets::{
+    LabeledSlider, Track, ValueFormat, labeled_slider, section_divider, section_text,
+};
 use core_image::AdjustmentParams;
 
 /// 微調面板觸發之動作
@@ -690,63 +683,11 @@ impl AdjustmentPanel {
                 ui.label(
                     RichText::new("尚未開啟圖片\n請先開啟一張圖片後方可進行微調與直方圖分析")
                         .color(ThemeColors::TEXT_MUTED)
-                        .size(13.0),
+                        .size(crate::theme::font_size::BODY),
                 );
             });
             return;
         }
-
-        let card_frame = || {
-            egui::Frame::NONE
-                .fill(ThemeColors::BG_CARD)
-                .corner_radius(CornerRadius::same(8))
-                .stroke(Stroke::new(1.0_f32, ThemeColors::STROKE_SUBTLE))
-                .inner_margin(Margin::same(8))
-        };
-        let draw_gradient_bar = |ui: &mut egui::Ui, left: Color32, mid: Color32, right: Color32| {
-            let w = (ui.available_width() - 4.0).max(40.0);
-            let (rect, _) = ui.allocate_exact_size(egui::vec2(w, 3.0), egui::Sense::hover());
-            let mut mesh = egui::Mesh::default();
-            let mid_x = rect.center().x;
-            for (i, (x0, x1, c0, c1)) in [
-                (rect.left(), mid_x, left, mid),
-                (mid_x, rect.right(), mid, right),
-            ]
-            .into_iter()
-            .enumerate()
-            {
-                let base = (i * 4) as u32;
-                mesh.vertices.push(egui::epaint::Vertex {
-                    pos: egui::pos2(x0, rect.top()),
-                    uv: egui::Pos2::ZERO,
-                    color: c0,
-                });
-                mesh.vertices.push(egui::epaint::Vertex {
-                    pos: egui::pos2(x1, rect.top()),
-                    uv: egui::Pos2::ZERO,
-                    color: c1,
-                });
-                mesh.vertices.push(egui::epaint::Vertex {
-                    pos: egui::pos2(x1, rect.bottom()),
-                    uv: egui::Pos2::ZERO,
-                    color: c1,
-                });
-                mesh.vertices.push(egui::epaint::Vertex {
-                    pos: egui::pos2(x0, rect.bottom()),
-                    uv: egui::Pos2::ZERO,
-                    color: c0,
-                });
-                mesh.indices.extend_from_slice(&[
-                    base,
-                    base + 1,
-                    base + 2,
-                    base,
-                    base + 2,
-                    base + 3,
-                ]);
-            }
-            ui.painter().add(egui::Shape::mesh(mesh));
-        };
 
         let mut changed = false;
         egui::ScrollArea::vertical()
@@ -754,168 +695,100 @@ impl AdjustmentPanel {
             .max_height((ui.available_height() - 86.0).max(0.0))
             .auto_shrink([false, false])
             .show(ui, |ui| {
-                // 即時分佈直方圖卡片
-                card_frame().show(ui, |ui| {
-                    HistogramWidget::show(ui, state.histogram_data, state.histogram_mode);
-                });
-                ui.add_space(6.0);
+                HistogramWidget::show(ui, state.histogram_data, state.histogram_mode);
+                section_divider(ui);
 
-                // 快速修復、熱門風格與強度卡片
-                card_frame().show(ui, |ui| {
-                    changed |= filter_panel::show(
-                        ui,
-                        state.params,
-                        state.style_strength,
-                        state.style_thumbnails,
-                    );
-                });
-                ui.add_space(6.0);
+                // 快速修復、熱門風格與強度
+                changed |= filter_panel::show(
+                    ui,
+                    state.params,
+                    state.style_strength,
+                    state.style_thumbnails,
+                );
+                section_divider(ui);
 
-                // 1. 白平衡卡片
-                card_frame().show(ui, |ui| {
-                    let white_balance = egui::CollapsingHeader::new(
-                        RichText::new("白平衡")
-                            .strong()
-                            .color(ThemeColors::TEXT_PRIMARY),
-                    )
+                // 1. 白平衡
+                let white_balance = egui::CollapsingHeader::new(section_text("白平衡"))
                     .id_salt("white_balance")
                     .open(Some(*state.white_balance_open))
-                    .show(ui, |ui| {
-                        ui.add_space(4.0);
-                        let (lbl, s_temp) = ui
-                            .horizontal(|ui| {
-                                ui.set_min_height(26.0);
-                                ui.spacing_mut().slider_width =
-                                    (ui.available_width() - 116.0).max(40.0);
-                                let lbl = ui
-                                    .add_sized(
-                                        [44.0, 22.0],
-                                        egui::Label::new("色溫").sense(egui::Sense::click()),
-                                    )
-                                    .on_hover_text("雙擊重設色溫為 0");
-                                let slider = ui.add(
-                                    egui::Slider::new(&mut state.params.temperature, -100..=100)
-                                        .clamping(egui::SliderClamping::Always),
-                                );
-                                (lbl, slider)
-                            })
-                            .inner;
-                        if lbl.double_clicked() && state.params.temperature != 0 {
-                            state.params.temperature = 0;
-                            changed = true;
+                    .show_unindented(ui, |ui| {
+                        for (value, label, hint, colors) in [
+                            (
+                                &mut state.params.temperature,
+                                "色溫",
+                                "雙擊重設色溫為 0",
+                                [
+                                    ThemeColors::CHANNEL_BLUE,
+                                    ThemeColors::TRACK,
+                                    ThemeColors::ACCENT,
+                                ],
+                            ),
+                            (
+                                &mut state.params.tint,
+                                "色調",
+                                "雙擊重設色調為 0",
+                                [
+                                    ThemeColors::CHANNEL_GREEN,
+                                    ThemeColors::TRACK,
+                                    Color32::from_rgb(236, 72, 153),
+                                ],
+                            ),
+                        ] {
+                            changed |= labeled_slider(
+                                ui,
+                                value,
+                                &LabeledSlider {
+                                    label,
+                                    hint,
+                                    range: -100.0..=100.0,
+                                    default: 0.0,
+                                    track: Track::Gradient(colors),
+                                    format: ValueFormat::Signed,
+                                },
+                            );
                         }
-                        if s_temp.changed() {
-                            changed = true;
-                        }
-                        draw_gradient_bar(
-                            ui,
-                            Color32::from_rgb(59, 130, 246),
-                            Color32::from_rgb(120, 120, 130),
-                            Color32::from_rgb(245, 158, 11),
-                        );
-                        ui.add_space(4.0);
-
-                        let (lbl, s_tint) = ui
-                            .horizontal(|ui| {
-                                ui.set_min_height(26.0);
-                                ui.spacing_mut().slider_width =
-                                    (ui.available_width() - 116.0).max(40.0);
-                                let lbl = ui
-                                    .add_sized(
-                                        [44.0, 22.0],
-                                        egui::Label::new("色調").sense(egui::Sense::click()),
-                                    )
-                                    .on_hover_text("雙擊重設色調為 0");
-                                let slider = ui.add(
-                                    egui::Slider::new(&mut state.params.tint, -100..=100)
-                                        .clamping(egui::SliderClamping::Always),
-                                );
-                                (lbl, slider)
-                            })
-                            .inner;
-                        if lbl.double_clicked() && state.params.tint != 0 {
-                            state.params.tint = 0;
-                            changed = true;
-                        }
-                        if s_tint.changed() {
-                            changed = true;
-                        }
-                        draw_gradient_bar(
-                            ui,
-                            Color32::from_rgb(34, 197, 94),
-                            Color32::from_rgb(120, 120, 130),
-                            Color32::from_rgb(236, 72, 153),
-                        );
                     });
-                    if white_balance.header_response.clicked() {
-                        *state.white_balance_open = !*state.white_balance_open;
-                    }
-                });
+                if white_balance.header_response.clicked() {
+                    *state.white_balance_open = !*state.white_balance_open;
+                }
+                section_divider(ui);
 
-                ui.add_space(6.0);
-
-                // 2. 細部微調卡片
-                card_frame().show(ui, |ui| {
-                    let fine_tune = egui::CollapsingHeader::new(
-                        RichText::new("細部調整")
-                            .strong()
-                            .color(ThemeColors::TEXT_PRIMARY),
-                    )
+                // 2. 細部微調
+                let fine_tune = egui::CollapsingHeader::new(section_text("細部調整"))
                     .id_salt("fine_tune")
                     .open(Some(*state.fine_tune_open))
-                    .show(ui, |ui| {
-                        ui.add_space(4.0);
-                        let fine_slider =
-                            |ui: &mut egui::Ui, label: &str, value: &mut f32| -> bool {
-                                let (lbl, slider) = ui
-                                    .horizontal(|ui| {
-                                        ui.set_min_height(26.0);
-                                        ui.spacing_mut().slider_width =
-                                            (ui.available_width() - 116.0).max(40.0);
-                                        let lbl = ui
-                                            .add_sized(
-                                                [44.0, 22.0],
-                                                egui::Label::new(label).sense(egui::Sense::click()),
-                                            )
-                                            .on_hover_text("雙擊重設為 100%");
-                                        let slider = ui.add(
-                                            egui::Slider::new(value, 0.0..=2.0).custom_formatter(
-                                                |n, _| format!("{:.0}%", n * 100.0),
-                                            ),
-                                        );
-                                        (lbl, slider)
-                                    })
-                                    .inner;
-                                if lbl.double_clicked() && (*value - 1.0).abs() > 1e-4 {
-                                    *value = 1.0;
-                                    return true;
-                                }
-                                slider.changed()
-                            };
-                        changed |= fine_slider(ui, "亮度", &mut state.params.brightness);
-                        changed |= fine_slider(ui, "對比", &mut state.params.contrast);
-                        changed |= fine_slider(ui, "飽和度", &mut state.params.saturation);
+                    .show_unindented(ui, |ui| {
+                        for (value, label) in [
+                            (&mut state.params.brightness, "亮度"),
+                            (&mut state.params.contrast, "對比"),
+                            (&mut state.params.saturation, "飽和度"),
+                        ] {
+                            changed |= labeled_slider(
+                                ui,
+                                value,
+                                &LabeledSlider {
+                                    label,
+                                    hint: "雙擊重設為 100%",
+                                    range: 0.0..=2.0,
+                                    default: 1.0,
+                                    track: Track::FillFrom(1.0),
+                                    format: ValueFormat::Percent,
+                                },
+                            );
+                        }
                     });
-                    if fine_tune.header_response.clicked() {
-                        *state.fine_tune_open = !*state.fine_tune_open;
-                    }
-                });
+                if fine_tune.header_response.clicked() {
+                    *state.fine_tune_open = !*state.fine_tune_open;
+                }
+                section_divider(ui);
 
-                ui.add_space(6.0);
-
-                // 3. 色調曲線卡片
-                card_frame().show(ui, |ui| {
-                    egui::CollapsingHeader::new(
-                        RichText::new("色調曲線")
-                            .strong()
-                            .color(ThemeColors::TEXT_PRIMARY),
-                    )
+                // 3. 色調曲線
+                egui::CollapsingHeader::new(section_text("色調曲線"))
                     .id_salt("tone_curves")
-                    .show(ui, |ui| {
+                    .show_unindented(ui, |ui| {
                         changed |=
                             curve_editor::show(ui, &mut state.params.curves, state.histogram_data);
                     });
-                });
             });
 
         if changed {
@@ -936,7 +809,7 @@ impl AdjustmentPanel {
             } else {
                 "調整滑桿後可預覽效果"
             })
-            .size(11.0)
+            .size(crate::theme::font_size::CAPTION)
             .color(ThemeColors::TEXT_SECONDARY),
         );
         ui.horizontal(|ui| {
@@ -957,9 +830,7 @@ impl AdjustmentPanel {
             }
 
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let apply_btn =
-                    egui::Button::new(RichText::new("套用").strong().color(egui::Color32::WHITE))
-                        .fill(ThemeColors::ACCENT);
+                let apply_btn = crate::widgets::primary_button(None, "套用");
 
                 if ui
                     .add_enabled(is_dirty && !state.is_computing, apply_btn)

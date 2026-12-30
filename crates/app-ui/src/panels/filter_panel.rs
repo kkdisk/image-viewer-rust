@@ -1,9 +1,10 @@
 //! 側欄「快速修復」2×2 切換、「熱門風格」2×3 縮圖卡與強度滑桿（規格 SPEC_FILTER_PRESETS.md 第 5 節）。
 
 use crate::theme::ThemeColors;
+use crate::widgets::{LabeledSlider, Track, ValueFormat, labeled_slider};
 use core_image::AdjustmentParams;
 use core_image::filters::{DEFAULT_STYLE_STRENGTH, QuickFixItem, StyleId, StyleSelection};
-use egui::{Color32, RichText, Sense, Stroke, Ui, vec2};
+use egui::{Sense, Stroke, Ui, vec2};
 
 const SAMPLE_ASPECT: f32 = 76.0 / 112.0;
 const CARD_LABEL_HEIGHT: f32 = 18.0;
@@ -20,24 +21,15 @@ pub fn show(
     let mut changed = false;
     let gap = ui.spacing().item_spacing.x;
 
-    section_title(ui, "快速修復");
+    crate::widgets::section_title(ui, "快速修復");
     let width = ((ui.available_width() - gap) / 2.0).floor().max(40.0);
     for row in QuickFixItem::ALL.chunks(2) {
         ui.horizontal(|ui| {
             for &item in row {
                 let on = params.quick_fix.get(item);
-                let text = RichText::new(item.label()).color(if on {
-                    Color32::WHITE
-                } else {
-                    ThemeColors::TEXT_PRIMARY
-                });
-                let mut button = egui::Button::new(text)
+                let button = egui::Button::new(item.label())
                     .selected(on)
-                    .corner_radius(egui::CornerRadius::same(6))
                     .min_size(vec2(width, 30.0));
-                if on {
-                    button = button.fill(ThemeColors::ACCENT);
-                }
                 let response = ui.add(button).on_hover_text(quick_fix_hint(item));
                 if response.clicked() {
                     params.quick_fix = params.quick_fix.toggled(item, !on);
@@ -47,8 +39,8 @@ pub fn show(
         });
     }
 
-    ui.add_space(8.0);
-    section_title(ui, "熱門風格");
+    crate::widgets::section_divider(ui);
+    crate::widgets::section_title(ui, "熱門風格");
     let card_width = ((ui.available_width() - 2.0 * gap) / 3.0).floor().max(24.0);
     let image_height = (card_width * SAMPLE_ASPECT).round();
     for (row_index, row) in StyleId::ALL.chunks(3).enumerate() {
@@ -69,23 +61,20 @@ pub fn show(
     }
 
     ui.add_space(4.0);
-    let enabled = params.style.is_some();
-    let response = ui
-        .horizontal(|ui| {
-            ui.set_min_height(28.0);
-            ui.spacing_mut().slider_width = (ui.available_width() - 120.0).max(40.0);
-            ui.add_sized([44.0, 24.0], egui::Label::new("強度"));
-            ui.add_enabled(
-                enabled,
-                egui::Slider::new(strength, 0..=100).clamping(egui::SliderClamping::Always),
-            )
-        })
-        .inner
-        .on_hover_text("雙擊恢復 80；未選風格時停用")
-        .on_disabled_hover_text("先選擇一種熱門風格");
-    if response.double_clicked() {
-        *strength = DEFAULT_STYLE_STRENGTH;
-    }
+    ui.add_enabled_ui(params.style.is_some(), |ui| {
+        labeled_slider(
+            ui,
+            strength,
+            &LabeledSlider {
+                label: "強度",
+                hint: "雙擊恢復 80；未選風格時停用",
+                range: 0.0..=100.0,
+                default: f64::from(DEFAULT_STYLE_STRENGTH),
+                track: Track::FillFrom(0.0),
+                format: ValueFormat::Plain,
+            },
+        );
+    });
     // 每次數值改變都排入預覽（去抖佇列只算最新一筆），放開時的最終值因此必然已送出（D4）。
     if let Some(style) = &mut params.style
         && style.strength != *strength
@@ -94,15 +83,6 @@ pub fn show(
         changed = true;
     }
     changed
-}
-
-fn section_title(ui: &mut Ui, text: &str) {
-    ui.label(
-        RichText::new(text)
-            .strong()
-            .color(ThemeColors::TEXT_PRIMARY),
-    );
-    ui.add_space(2.0);
 }
 
 fn quick_fix_hint(item: QuickFixItem) -> &'static str {
@@ -154,7 +134,7 @@ fn style_card(
             ),
             egui::Align2::CENTER_CENTER,
             id.label(),
-            egui::FontId::proportional(11.0),
+            egui::FontId::proportional(crate::theme::font_size::CAPTION),
             if selected {
                 ThemeColors::ACCENT_HOVER
             } else {
@@ -162,7 +142,7 @@ fn style_card(
             },
         );
         let stroke = if selected {
-            Stroke::new(2.0_f32, ThemeColors::ACCENT_HOVER)
+            Stroke::new(2.0_f32, ThemeColors::ACCENT)
         } else if response.hovered() || response.has_focus() {
             Stroke::new(1.0_f32, ThemeColors::TEXT_MUTED)
         } else {

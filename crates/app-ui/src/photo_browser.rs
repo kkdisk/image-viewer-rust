@@ -1,4 +1,6 @@
 //! 拍攝日期工具列與虛擬化縮圖總覽。
+use crate::icons::Icon;
+use crate::widgets::{icon_atom, segment, segmented};
 use crate::{
     app::ImageViewerApp,
     photo_index::PhotoIndex,
@@ -148,33 +150,22 @@ impl ImageViewerApp {
                 ui.horizontal_centered(|ui| {
                     // 分段模式切換：「單張 | 縮圖總覽」
                     ui.spacing_mut().item_spacing.x = 6.0;
-                    if ui
-                        .selectable_label(!self.photo_browser.grid_open, "單張")
-                        .clicked()
-                    {
-                        self.photo_browser.grid_open = false;
-                    }
-                    if ui
-                        .add_enabled(
-                            self.geometry.is_none(),
-                            egui::Button::selectable(self.photo_browser.grid_open, "縮圖總覽"),
-                        )
-                        .clicked()
-                    {
-                        self.stop_slideshow();
-                        self.photo_browser.grid_open = true;
-                    }
+                    segmented(ui, |ui| {
+                        if segment(ui, !self.photo_browser.grid_open, "單張", None).clicked() {
+                            self.photo_browser.grid_open = false;
+                        }
+                        ui.add_enabled_ui(self.geometry.is_none(), |ui| {
+                            if segment(ui, self.photo_browser.grid_open, "縮圖總覽", None).clicked()
+                            {
+                                self.stop_slideshow();
+                                self.photo_browser.grid_open = true;
+                            }
+                        });
+                    });
                     ui.separator();
-                    let (cal_rect, _) =
-                        ui.allocate_exact_size(vec2(14.0, 14.0), egui::Sense::hover());
-                    crate::icons::paint(
-                        ui.painter(),
-                        cal_rect,
-                        crate::icons::Icon::Sort,
-                        ThemeColors::TEXT_SECONDARY,
-                    );
                     let sort = self.preferences.current.sort;
-                    ui.menu_button(format!("排序：{}", sort.mode.label()), |ui| {
+                    let sort_label = format!("排序：{}", sort.mode.label());
+                    ui.menu_button((icon_atom(Icon::Sort, None), sort_label), |ui| {
                         for mode in SortMode::ALL {
                             if ui
                                 .selectable_label(sort.mode == mode, mode.label())
@@ -194,30 +185,22 @@ impl ImageViewerApp {
                         });
                     }
                     ui.separator();
-                    let (date_icon_rect, _) =
-                        ui.allocate_exact_size(vec2(14.0, 14.0), egui::Sense::hover());
                     let summary = match self.playlist.date_filter() {
                         DateFilter::All => "日期篩選".to_owned(),
                         DateFilter::Undated => "無可用日期".to_owned(),
                         DateFilter::Day(day) => format!("日期：{day}"),
                     };
                     let active = self.playlist.date_filter() != &DateFilter::All;
-                    crate::icons::paint(
-                        ui.painter(),
-                        date_icon_rect,
-                        crate::icons::Icon::Calendar,
-                        if active {
-                            ThemeColors::ACCENT_HOVER
-                        } else {
-                            ThemeColors::TEXT_SECONDARY
-                        },
-                    );
+                    let color = if active {
+                        ThemeColors::ACCENT_HOVER
+                    } else {
+                        ThemeColors::TEXT_PRIMARY
+                    };
                     let popup = ui.menu_button(
-                        egui::RichText::new(summary).color(if active {
-                            ThemeColors::ACCENT_HOVER
-                        } else {
-                            ThemeColors::TEXT_PRIMARY
-                        }),
+                        (
+                            icon_atom(Icon::Calendar, Some(color)),
+                            egui::RichText::new(summary).color(color),
+                        ),
                         |ui| self.show_photo_filter(ui),
                     );
                     if popup.response.clicked()
@@ -237,7 +220,7 @@ impl ImageViewerApp {
                                 self.playlist.len(),
                                 self.playlist.all_files().len()
                             ))
-                            .size(12.0)
+                            .size(crate::theme::font_size::SMALL)
                             .color(ThemeColors::TEXT_SECONDARY),
                         );
                         if self.photo_browser.request.is_some() {
@@ -429,7 +412,7 @@ impl ImageViewerApp {
                                 let border = if current {
                                     egui::Stroke::new(1.8_f32, ThemeColors::ACCENT)
                                 } else if response.hovered() {
-                                    egui::Stroke::new(1.2_f32, ThemeColors::ACCENT_HOVER)
+                                    egui::Stroke::new(1.0_f32, ThemeColors::BORDER_HOVER)
                                 } else {
                                     egui::Stroke::new(1.0_f32, ThemeColors::STROKE_SUBTLE)
                                 };
@@ -461,7 +444,7 @@ impl ImageViewerApp {
                                         ui.painter().rect_filled(
                                             image_rect,
                                             egui::CornerRadius::same(4),
-                                            ThemeColors::BG_WIDGET,
+                                            ThemeColors::BG_WIDGET_HOVER,
                                         );
                                     }
                                 }
@@ -469,7 +452,7 @@ impl ImageViewerApp {
                                     path.file_name().unwrap_or_default().to_string_lossy();
                                 let mut job = egui::text::LayoutJob::simple(
                                     filename.into_owned(),
-                                    FontId::proportional(12.0),
+                                    FontId::proportional(crate::theme::font_size::SMALL),
                                     ThemeColors::TEXT_PRIMARY,
                                     width - 16.0,
                                 );
@@ -501,7 +484,7 @@ impl ImageViewerApp {
                                             date.as_bytes().first().is_some_and(u8::is_ascii_digit)
                                         })
                                         .unwrap_or(date),
-                                    FontId::proportional(11.0),
+                                    FontId::proportional(crate::theme::font_size::CAPTION),
                                     ThemeColors::TEXT_SECONDARY,
                                 );
                                 let clicked = response.clicked();

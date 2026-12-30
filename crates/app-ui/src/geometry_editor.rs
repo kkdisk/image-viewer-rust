@@ -388,7 +388,7 @@ impl ImageViewerApp {
                 ctx.request_repaint_after(std::time::Duration::from_millis(16));
             }
             if let Some(error) = &draft.error {
-                ui.colored_label(egui::Color32::LIGHT_RED, error);
+                ui.colored_label(crate::theme::ThemeColors::ERROR, error);
             }
         });
         if draft

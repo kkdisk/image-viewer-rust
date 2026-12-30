@@ -1,6 +1,7 @@
 //! 直方圖即時繪製元件 (RGB / 亮度分佈曲線圖)
 
 use crate::theme::ThemeColors;
+use crate::widgets::{section_title, segment_colored, segment_width, segmented};
 use core_image::HistogramData;
 use egui::{Color32, CornerRadius, Pos2, Response, RichText, Sense, Stroke, Ui, pos2, vec2};
 
@@ -23,55 +24,32 @@ impl HistogramWidget {
     pub fn show(ui: &mut Ui, data: Option<&HistogramData>, mode: &mut HistogramMode) -> Response {
         ui.vertical(|ui| {
             // 頂部通道切換按鈕列
-            ui.label(
-                RichText::new("📊 分布直方圖")
-                    .strong()
-                    .size(13.0)
-                    .color(ThemeColors::TEXT_PRIMARY),
-            );
-            ui.horizontal_wrapped(|ui| {
+            section_title(ui, "分布直方圖");
+            let width = segment_width(ui.available_width(), 5);
+            segmented(ui, |ui| {
                 for (candidate, label, color, hint) in [
-                    (
-                        HistogramMode::Rgb,
-                        "RGB",
-                        ThemeColors::TEXT_PRIMARY,
-                        "紅、綠、藍通道疊加",
-                    ),
+                    (HistogramMode::Rgb, "RGB", None, "紅、綠、藍通道疊加"),
                     (
                         HistogramMode::Red,
                         "紅",
-                        Color32::from_rgb(255, 140, 140),
+                        Some(ThemeColors::CHANNEL_RED),
                         "紅色通道 R",
                     ),
                     (
                         HistogramMode::Green,
                         "綠",
-                        Color32::from_rgb(120, 230, 150),
+                        Some(ThemeColors::CHANNEL_GREEN),
                         "綠色通道 G",
                     ),
                     (
                         HistogramMode::Blue,
                         "藍",
-                        Color32::from_rgb(145, 185, 255),
+                        Some(ThemeColors::CHANNEL_BLUE),
                         "藍色通道 B",
                     ),
-                    (
-                        HistogramMode::Luma,
-                        "亮度",
-                        ThemeColors::TEXT_PRIMARY,
-                        "感知亮度分布",
-                    ),
+                    (HistogramMode::Luma, "亮度", None, "感知亮度分布"),
                 ] {
-                    let color = if *mode == candidate {
-                        Color32::WHITE
-                    } else {
-                        color
-                    };
-                    if ui
-                        .selectable_label(
-                            *mode == candidate,
-                            RichText::new(label).strong().color(color),
-                        )
+                    if segment_colored(ui, *mode == candidate, label, Some(width), color)
                         .on_hover_text(hint)
                         .clicked()
                     {
@@ -90,7 +68,7 @@ impl HistogramWidget {
             let painter = ui.painter_at(rect);
 
             // 背景與邊框
-            painter.rect_filled(rect, CornerRadius::same(4), Color32::from_rgb(18, 18, 22));
+            painter.rect_filled(rect, CornerRadius::same(4), ThemeColors::BG_CANVAS);
             painter.rect_stroke(
                 rect,
                 CornerRadius::same(4),
@@ -184,45 +162,45 @@ impl HistogramWidget {
                             // RGB 疊加：紅、綠、藍各自半透明混合
                             draw_channel(
                                 &hist.r,
-                                Color32::from_rgb(255, 80, 80),
+                                ThemeColors::CHANNEL_RED,
                                 Color32::from_rgba_unmultiplied(255, 40, 40, 35),
                             );
                             draw_channel(
                                 &hist.g,
-                                Color32::from_rgb(60, 220, 100),
+                                ThemeColors::CHANNEL_GREEN,
                                 Color32::from_rgba_unmultiplied(40, 220, 60, 35),
                             );
                             draw_channel(
                                 &hist.b,
-                                Color32::from_rgb(70, 160, 255),
+                                ThemeColors::CHANNEL_BLUE,
                                 Color32::from_rgba_unmultiplied(40, 120, 255, 35),
                             );
                         }
                         HistogramMode::Red => {
                             draw_channel(
                                 &hist.r,
-                                Color32::from_rgb(255, 80, 80),
+                                ThemeColors::CHANNEL_RED,
                                 Color32::from_rgba_unmultiplied(255, 40, 40, 60),
                             );
                         }
                         HistogramMode::Green => {
                             draw_channel(
                                 &hist.g,
-                                Color32::from_rgb(60, 220, 100),
+                                ThemeColors::CHANNEL_GREEN,
                                 Color32::from_rgba_unmultiplied(40, 220, 60, 60),
                             );
                         }
                         HistogramMode::Blue => {
                             draw_channel(
                                 &hist.b,
-                                Color32::from_rgb(70, 160, 255),
+                                ThemeColors::CHANNEL_BLUE,
                                 Color32::from_rgba_unmultiplied(40, 120, 255, 60),
                             );
                         }
                         HistogramMode::Luma => {
                             draw_channel(
                                 &hist.luma,
-                                Color32::from_rgb(240, 240, 240),
+                                ThemeColors::TEXT_PRIMARY,
                                 Color32::from_rgba_unmultiplied(220, 220, 220, 50),
                             );
                         }
@@ -234,7 +212,7 @@ impl HistogramWidget {
                     rect.center(),
                     egui::Align2::CENTER_CENTER,
                     "無直方圖資料",
-                    egui::FontId::proportional(12.0),
+                    egui::FontId::proportional(crate::theme::font_size::SMALL),
                     ThemeColors::TEXT_MUTED,
                 );
             }
@@ -244,13 +222,13 @@ impl HistogramWidget {
             ui.horizontal(|ui| {
                 ui.label(
                     RichText::new("0 (陰影)")
-                        .size(10.0)
+                        .size(crate::theme::font_size::CAPTION)
                         .color(ThemeColors::TEXT_MUTED),
                 );
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.label(
                         RichText::new("255 (高光)")
-                            .size(10.0)
+                            .size(crate::theme::font_size::CAPTION)
                             .color(ThemeColors::TEXT_MUTED),
                     );
                 });

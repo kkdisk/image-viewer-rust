@@ -493,3 +493,59 @@ fn status_bar_controls_stay_inside_the_fixed_height() {
         }
     }
 }
+
+#[test]
+fn status_bar_uses_one_row_without_overlap_at_minimum_width() {
+    fn texts(shape: &egui::Shape, found: &mut Vec<(String, egui::Rect)>) {
+        match shape {
+            egui::Shape::Text(text) if !text.galley.text().is_empty() => {
+                found.push((text.galley.text().to_owned(), text.visual_bounding_rect()));
+            }
+            egui::Shape::Vec(shapes) => shapes.iter().for_each(|s| texts(s, found)),
+            _ => {}
+        }
+    }
+    let ctx = egui::Context::default();
+    app_ui::theme::apply_theme(&ctx);
+    let filename = format!("{}.png", "很長的圖片名稱".repeat(30));
+    let state = StatusBarState {
+        animated: true,
+        filename: Some(&filename),
+        dimensions: Some((6400, 4800)),
+        zoom: 50.0,
+        document: DocumentStatus::Preview {
+            committed_dirty: true,
+            computing: true,
+        },
+        playlist_info: Some((9998, 12000)),
+        notification: Some("正在背景載入圖片…"),
+        history_details: None,
+    };
+    for _ in 0..3 {
+        status_frame(&ctx, &state, vec![]);
+    }
+    let (output, _) = status_frame(&ctx, &state, vec![]);
+    let mut found = Vec::new();
+    for shape in &output.shapes {
+        texts(&shape.shape, &mut found);
+    }
+    for label in ["動畫檔", "9999 / 12000", "符合視窗"] {
+        assert!(
+            found.iter().any(|(text, _)| text == label),
+            "缺少「{label}」"
+        );
+    }
+    found.sort_by(|a, b| a.1.left().total_cmp(&b.1.left()));
+    for (text, rect) in &found {
+        assert!(
+            rect.left() >= 0.0 && rect.right() <= 800.0 && rect.top() >= 568.0,
+            "「{text}」超出狀態列：{rect:?}"
+        );
+    }
+    for pair in found.windows(2) {
+        assert!(
+            pair[0].1.right() <= pair[1].1.left() + 0.5,
+            "文字重疊：{pair:?}"
+        );
+    }
+}

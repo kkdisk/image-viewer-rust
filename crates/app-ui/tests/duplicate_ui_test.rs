@@ -102,13 +102,13 @@ fn large_view_hides_list_switches_pair_and_preserves_selection_on_return() {
     state.active_group_idx = Some(0);
     state.active_item_idx = Some(1);
     assert_eq!(
-        click_duplicate_button(&ctx, &mut state, "🖥 大圖檢視（暫時收起清單）"),
+        click_duplicate_button(&ctx, &mut state, "大圖檢視（暫時收起清單）"),
         Some(paths[0].clone())
     );
     assert!(state.viewing_large);
     let (output, _) = duplicate_frame(&ctx, &mut state, vec![]);
     assert!(output.shapes.iter().all(|shape| {
-        label_position(&shape.shape, "🖥 大圖檢視（暫時收起清單）").is_none()
+        label_position(&shape.shape, "大圖檢視（暫時收起清單）").is_none()
     }));
     assert_eq!(
         click_duplicate_button(&ctx, &mut state, "開啟比對圖"),

@@ -45,9 +45,14 @@ pub enum Icon {
     Calendar,
     ChevronLeft,
     ChevronRight,
+    ChevronDown,
     Close,
     Palette,
     Sparkles,
+    Check,
+    Star,
+    Eye,
+    EyeOff,
 }
 
 impl Icon {
@@ -90,9 +95,14 @@ impl Icon {
         Icon::Calendar,
         Icon::ChevronLeft,
         Icon::ChevronRight,
+        Icon::ChevronDown,
         Icon::Close,
         Icon::Palette,
         Icon::Sparkles,
+        Icon::Check,
+        Icon::Star,
+        Icon::Eye,
+        Icon::EyeOff,
     ];
 }
 
@@ -466,6 +476,48 @@ pub fn paint(painter: &Painter, rect: Rect, icon: Icon, color: Color32) {
                 stroke,
             ));
         }
+        Icon::ChevronDown => {
+            painter.add(egui::Shape::line(
+                vec![p(3.4, 5.8), p(8.0, 10.4), p(12.6, 5.8)],
+                stroke,
+            ));
+        }
+        Icon::Check => {
+            painter.add(egui::Shape::line(
+                vec![p(3.0, 8.4), p(6.4, 11.8), p(13.0, 4.6)],
+                stroke,
+            ));
+        }
+        Icon::Star => {
+            let mut pts: Vec<Pos2> = (0..10)
+                .map(|i| {
+                    let angle =
+                        -std::f32::consts::FRAC_PI_2 + i as f32 * std::f32::consts::PI / 5.0;
+                    let radius = if i % 2 == 0 { 6.2 } else { 2.7 };
+                    p(8.0 + angle.cos() * radius, 8.4 + angle.sin() * radius)
+                })
+                .collect();
+            pts.push(pts[0]);
+            painter.add(egui::Shape::line(pts, thin));
+        }
+        Icon::Eye | Icon::EyeOff => {
+            for side in [-1.0, 1.0] {
+                painter.add(egui::Shape::line(
+                    (0..=10)
+                        .map(|i| {
+                            let t = i as f32 / 10.0;
+                            let bulge = (t * std::f32::consts::PI).sin() * 4.2;
+                            p(1.8 + t * 12.4, 8.0 + side * bulge)
+                        })
+                        .collect(),
+                    thin,
+                ));
+            }
+            painter.circle_stroke(p(8.0, 8.0), 1.8 * s, thin);
+            if matches!(icon, Icon::EyeOff) {
+                painter.line_segment([p(3.0, 13.2), p(13.0, 2.8)], stroke);
+            }
+        }
         Icon::Close => {
             painter.line_segment([p(4.0, 4.0), p(12.0, 12.0)], stroke);
             painter.line_segment([p(12.0, 4.0), p(4.0, 12.0)], stroke);
@@ -506,7 +558,7 @@ pub fn menu_item(
     let painter = ui.painter();
 
     if hovered {
-        painter.rect_filled(rect, CornerRadius::same(5), ThemeColors::BG_WIDGET_HOVER);
+        painter.rect_filled(rect, CornerRadius::same(6), ThemeColors::BG_WIDGET_HOVER);
     }
     let text_color = if !enabled {
         ThemeColors::TEXT_MUTED
@@ -524,7 +576,7 @@ pub fn menu_item(
             icon,
             if enabled {
                 if hovered {
-                    ThemeColors::ACCENT_HOVER
+                    Color32::WHITE
                 } else {
                     ThemeColors::TEXT_SECONDARY
                 }
@@ -537,7 +589,7 @@ pub fn menu_item(
         pos2(rect.left() + 28.0, rect.center().y),
         egui::Align2::LEFT_CENTER,
         label,
-        FontId::proportional(13.0),
+        FontId::proportional(crate::theme::font_size::BODY),
         text_color,
     );
     if let Some(shortcut) = shortcut {
@@ -545,7 +597,7 @@ pub fn menu_item(
             pos2(rect.right() - 10.0, rect.center().y),
             egui::Align2::RIGHT_CENTER,
             shortcut,
-            FontId::proportional(11.0),
+            FontId::proportional(crate::theme::font_size::CAPTION),
             if enabled {
                 ThemeColors::TEXT_MUTED
             } else {
@@ -556,25 +608,25 @@ pub fn menu_item(
     response
 }
 
-/// Ghost 風格圖示切換按鈕（平時透明無框線、Hover 淡底、選中淡藍底 + 亮藍圖示）。
+/// Ghost 風格圖示切換按鈕（平時透明無框線、懸停淡底、選取時中性亮底）。
 pub fn icon_toggle_button(ui: &mut Ui, icon: Icon, selected: bool, tooltip: &str) -> Response {
     let (rect, response) = ui.allocate_exact_size(vec2(26.0, 24.0), Sense::click());
     let hovered = response.hovered();
     let painter = ui.painter();
     if selected {
-        painter.rect_filled(rect, CornerRadius::same(5), ThemeColors::ACCENT_SOFT);
+        painter.rect_filled(rect, CornerRadius::same(6), ThemeColors::BG_SEGMENT_ON);
+    } else if hovered {
+        painter.rect_filled(rect, CornerRadius::same(6), ThemeColors::BG_WIDGET_HOVER);
+    }
+    if response.has_focus() {
         painter.rect_stroke(
             rect,
-            CornerRadius::same(5),
-            Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(59, 130, 246, 110)),
-            StrokeKind::Middle,
+            CornerRadius::same(6),
+            Stroke::new(1.0_f32, ThemeColors::BORDER_FOCUS),
+            StrokeKind::Inside,
         );
-    } else if hovered {
-        painter.rect_filled(rect, CornerRadius::same(5), ThemeColors::BG_WIDGET_HOVER);
     }
-    let color = if selected {
-        ThemeColors::ACCENT_HOVER
-    } else if hovered {
+    let color = if selected || hovered {
         Color32::WHITE
     } else {
         ThemeColors::TEXT_SECONDARY

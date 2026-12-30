@@ -28,6 +28,8 @@ pub mod style_thumbnails;
 pub mod test_support;
 pub mod theme;
 pub mod thumbnail_loader;
+mod toast;
+pub mod widgets;
 
 mod export_dialog;
 pub mod geometry_editor;

@@ -503,7 +503,9 @@ impl ImageViewerApp {
             }
             return Err("圖片背景工作已停止".into());
         }
-        self.status_notification = Some(("正在背景載入圖片…".into(), Instant::now()));
+        // 主圖載入中由狀態列持續顯示，不另發浮動通知；同時清除前一個操作的訊息。
+        self.status_notification =
+            reference.then(|| ("正在背景載入參考圖…".into(), Instant::now()));
         Ok(())
     }
 

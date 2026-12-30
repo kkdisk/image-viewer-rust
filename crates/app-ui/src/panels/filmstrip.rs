@@ -4,7 +4,14 @@ use crate::playlist::ImagePlaylist;
 use crate::theme::ThemeColors;
 use crate::thumbnail_loader::ThumbnailManager;
 use egui::{Align, Rect, ScrollArea, pos2, vec2};
-use egui::{CornerRadius, Margin, RichText, Stroke};
+use egui::{CornerRadius, Margin, Stroke};
+
+/// 縮圖列高度範圍與預設值（邏輯點），偏好設定共用。
+pub const FILMSTRIP_MIN_HEIGHT: f32 = 80.0;
+pub const FILMSTRIP_MAX_HEIGHT: f32 = 220.0;
+pub const FILMSTRIP_DEFAULT_HEIGHT: f32 = 96.0;
+/// 左右操作欄寬度。
+const SIDE_WIDTH: f32 = 26.0;
 
 /// 底部 Filmstrip 縮圖列容器
 pub struct FilmstripPanel;
@@ -42,7 +49,7 @@ impl FilmstripPanel {
         let panel = egui::Panel::bottom("bottom_filmstrip_panel")
             .resizable(true)
             .default_size(*height)
-            .size_range(110.0..=220.0)
+            .size_range(FILMSTRIP_MIN_HEIGHT..=FILMSTRIP_MAX_HEIGHT)
             .frame(
                 egui::Frame::NONE
                     .fill(ThemeColors::BG_APP)
@@ -58,64 +65,57 @@ impl FilmstripPanel {
                     ],
                     Stroke::new(1.0_f32, ThemeColors::STROKE_SUBTLE),
                 );
-                // 頂部小工具列
-                ui.horizontal(|ui| {
-                    let (icon_rect, _) =
-                        ui.allocate_exact_size(vec2(14.0, 14.0), egui::Sense::hover());
-                    crate::icons::paint(
-                        ui.painter(),
-                        icon_rect,
-                        crate::icons::Icon::Filmstrip,
-                        ThemeColors::TEXT_SECONDARY,
-                    );
-                    let count_text = if playlist.is_empty() {
-                        "縮圖列表（無檔案）".to_owned()
-                    } else if let Some(idx) = playlist.current_index() {
-                        format!("縮圖列表（{} / {}）", idx + 1, playlist.len())
-                    } else {
-                        format!("縮圖列表（共 {} 張）", playlist.len())
-                    };
-
-                    ui.label(
-                        RichText::new(count_text)
-                            .color(ThemeColors::TEXT_SECONDARY)
-                            .size(12.0),
-                    );
-
-                    if !playlist.is_empty() {
-                        ui.add_space(6.0);
-                        if crate::icons::icon_toggle_button(
-                            ui,
-                            crate::icons::Icon::ChevronLeft,
-                            false,
-                            "上一張",
-                        )
-                        .clicked()
-                        {
-                            on_navigate(-1);
-                        }
-                        if crate::icons::icon_toggle_button(
-                            ui,
-                            crate::icons::Icon::ChevronRight,
-                            false,
-                            "下一張",
-                        )
-                        .clicked()
-                        {
-                            on_navigate(1);
-                        }
+                // 左右兩側放置導覽與收合，縮圖使用整個列高；目前位置顯示於狀態列。
+                let full = ui.available_rect_before_wrap();
+                ui.allocate_rect(full, egui::Sense::hover());
+                let icon_at = |ui: &mut egui::Ui, center: egui::Pos2, icon, tooltip: &str| {
+                    let rect = Rect::from_center_size(center, vec2(SIDE_WIDTH, 24.0));
+                    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect));
+                    crate::icons::icon_toggle_button(&mut child, icon, false, tooltip).clicked()
+                };
+                let left_x = full.left() + SIDE_WIDTH / 2.0;
+                let right_x = full.right() - SIDE_WIDTH / 2.0;
+                if !playlist.is_empty() {
+                    if icon_at(
+                        ui,
+                        pos2(left_x, full.center().y),
+                        crate::icons::Icon::ChevronLeft,
+                        "上一張",
+                    ) {
+                        on_navigate(-1);
                     }
+                    // 稍微下移，與上方的收合鈕保持距離。
+                    if icon_at(
+                        ui,
+                        pos2(right_x, full.center().y + 6.0),
+                        crate::icons::Icon::ChevronRight,
+                        "下一張",
+                    ) {
+                        on_navigate(1);
+                    }
+                }
+                if icon_at(
+                    ui,
+                    pos2(right_x, full.top() + 12.0),
+                    crate::icons::Icon::ChevronDown,
+                    "收合縮圖列（可由右上角圖示或「檢視」選單重新開啟）",
+                ) {
+                    *is_open = false;
+                }
+                if playlist.is_empty() {
+                    ui.painter().text(
+                        full.center(),
+                        egui::Align2::CENTER_CENTER,
+                        "開啟圖片後，同資料夾的縮圖會顯示在這裡",
+                        egui::FontId::proportional(crate::theme::font_size::SMALL),
+                        ThemeColors::TEXT_MUTED,
+                    );
+                    return;
+                }
+                let strip = full.shrink2(vec2(SIDE_WIDTH + 6.0, 0.0));
+                let ui = &mut ui.new_child(egui::UiBuilder::new().max_rect(strip));
 
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui.small_button("收合").clicked() {
-                            *is_open = false;
-                        }
-                    });
-                });
-
-                ui.add_space(4.0);
-
-                let card_edge = (ui.available_height() - 12.0).clamp(48.0, 164.0);
+                let card_edge = (ui.available_height() - 12.0).clamp(48.0, 196.0);
                 // 橫向縮圖滾動區（僅配置與繪製可見範圍卡片，支援萬張相簿流暢捲動）
                 ScrollArea::horizontal()
                     .auto_shrink([false, false])
@@ -183,15 +183,15 @@ impl FilmstripPanel {
                                 ui.painter().rect_filled(
                                     rect.shrink(6.0),
                                     CornerRadius::same(4),
-                                    ThemeColors::BG_WIDGET,
+                                    ThemeColors::BG_WIDGET_HOVER,
                                 );
                             }
 
-                            // 邊框高亮與選中底部藍色指示條
+                            // 邊框高亮與選中底部重音色指示條
                             let border_stroke = if is_selected {
                                 Stroke::new(1.8_f32, ThemeColors::ACCENT)
                             } else if response.hovered() {
-                                Stroke::new(1.0_f32, ThemeColors::ACCENT_HOVER)
+                                Stroke::new(1.0_f32, ThemeColors::BORDER_HOVER)
                             } else {
                                 Stroke::new(1.0_f32, ThemeColors::STROKE_SUBTLE)
                             };
@@ -221,7 +221,11 @@ impl FilmstripPanel {
                     });
             });
         if ctx.input(|i| i.pointer.primary_down() || i.pointer.any_released()) {
-            *height = panel.response.rect.height().clamp(110.0, 220.0);
+            *height = panel
+                .response
+                .rect
+                .height()
+                .clamp(FILMSTRIP_MIN_HEIGHT, FILMSTRIP_MAX_HEIGHT);
         }
     }
 }
@@ -326,6 +330,107 @@ mod tests {
             (resized_top - restored_top).abs() < 1.0,
             "重建介面必須恢復拖曳後的高度"
         );
+    }
+
+    /// 以固定視窗繪製縮圖列；`click` 為要點擊的位置，回傳（導覽、選取、是否仍開啟、縮圖卡外框）。
+    fn strip_frames(
+        height: f32,
+        files: usize,
+        click: Option<egui::Pos2>,
+    ) -> (Vec<isize>, Vec<usize>, bool, Vec<Rect>) {
+        let ctx = egui::Context::default();
+        crate::theme::apply_theme(&ctx);
+        let mut playlist = ImagePlaylist::new();
+        playlist.set_custom_list(
+            (0..files)
+                .map(|i| std::path::PathBuf::from(format!("相片_{i}.png")))
+                .collect(),
+        );
+        let mut manager = ThumbnailManager::new();
+        let (mut height, mut open) = (height, true);
+        let (mut moves, mut picks, mut cards) = (Vec::new(), Vec::new(), Vec::new());
+        let button = |pos, pressed| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Default::default(),
+        };
+        let mut steps = vec![vec![], vec![], vec![]];
+        if let Some(pos) = click {
+            steps.push(vec![egui::Event::PointerMoved(pos), button(pos, true)]);
+            steps.push(vec![button(pos, false)]);
+        }
+        for events in steps {
+            let output = ctx.run_test_pass(
+                egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(800.0, 600.0))),
+                    events,
+                    ..Default::default()
+                },
+                |ctx| {
+                    ctx.root_ui(|ui| {
+                        FilmstripPanel::show(
+                            ui,
+                            &mut open,
+                            &playlist,
+                            &mut manager,
+                            &mut |idx| picks.push(idx),
+                            &mut height,
+                            &mut |direction| moves.push(direction),
+                        );
+                    });
+                },
+            );
+            cards = output
+                .shapes
+                .iter()
+                .filter_map(|shape| match &shape.shape {
+                    egui::Shape::Rect(rect)
+                        if rect.fill == ThemeColors::BG_CARD
+                            || rect.fill == ThemeColors::BG_WIDGET_ACTIVE =>
+                    {
+                        Some(rect.rect)
+                    }
+                    _ => None,
+                })
+                .collect();
+        }
+        (moves, picks, open, cards)
+    }
+
+    #[test]
+    fn 縮圖使用大部分列高且不被裁切() {
+        for (height, minimum) in [
+            (FILMSTRIP_MIN_HEIGHT, 52.0),
+            (FILMSTRIP_DEFAULT_HEIGHT, 68.0),
+            (FILMSTRIP_MAX_HEIGHT, 188.0),
+        ] {
+            let (_, _, _, cards) = strip_frames(height, 4, None);
+            assert!(!cards.is_empty());
+            for card in cards {
+                assert!(card.height() >= minimum, "列高 {height}：{card:?}");
+                assert!(
+                    card.top() >= 600.0 - height && card.bottom() <= 600.0,
+                    "列高 {height}：{card:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn 兩側按鈕可導覽與收合且不誤觸縮圖() {
+        let height = FILMSTRIP_MIN_HEIGHT;
+        let middle = 600.0 - height / 2.0;
+        // 清單夠長，縮圖會延伸到右側操作欄底下。
+        let (moves, picks, open, _) = strip_frames(height, 50, Some(pos2(23.0, middle)));
+        assert_eq!((moves, picks, open), (vec![-1], vec![], true));
+        let (moves, picks, open, _) = strip_frames(height, 50, Some(pos2(777.0, middle + 8.0)));
+        assert_eq!((moves, picks, open), (vec![1], vec![], true));
+        let (moves, picks, open, _) =
+            strip_frames(height, 50, Some(pos2(777.0, 600.0 - height + 16.0)));
+        assert_eq!((moves, picks, open), (vec![], vec![], false));
+        let (moves, picks, open, _) = strip_frames(height, 50, Some(pos2(70.0, middle)));
+        assert_eq!((moves, picks, open), (vec![], vec![0], true));
     }
 
     #[test]
